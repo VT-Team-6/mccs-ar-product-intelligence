@@ -695,7 +695,12 @@ def test_a_like_remembers_its_color_and_shows_that_colors_photo(client, db):
     assert client.put(f"/api/me/liked-products/{shoe}?color=Black").status_code == 200
     liked = next(i for i in client.get("/api/me/liked-products").json()["items"] if i["product_id"] == shoe)
     assert liked["liked_color"] == "Black"
-    assert liked["image_url"] == "/static/af1-black-1.jpg"
+    # The Black color's first photo (the seeded one, or the one added above)
+    first_black = db.execute(
+        "SELECT image_url FROM product_images WHERE product_id = %s AND color = 'Black' ORDER BY image_id LIMIT 1",
+        (shoe,),
+    ).fetchone()["image_url"]
+    assert liked["image_url"] == first_black
 
     # Liked again in another color: the color switches, still one like
     client.put(f"/api/me/liked-products/{shoe}?color=White")
@@ -829,3 +834,54 @@ def test_a_color_can_be_discontinued_at_a_store(client, db):
                json={"variant_ids": black, "status": "active"})
     shopper = client.get(f"/api/products/{shoe}/variants", params={"store_id": 1}).json()
     assert "Black" in {v["color"] for v in shopper}
+
+
+# --- colors, sizes and fit in recommendations -------------------------------
+
+
+def _recommend(client, text, store_id=1):
+    response = client.post("/api/recommendations", json={"text": text}, params={"store_id": store_id})
+    assert response.status_code == 200, response.text
+    body = response.json()
+    return body, body["best_matches"] + ([body["for_you"]] if body["for_you"] else [])
+
+
+def test_a_color_only_keeps_products_that_come_in_it(client, db):
+    body, cards = _recommend(client, "lavender headphones")
+
+    assert cards, "the Sony headphones come in Lavender"
+    assert all(card["color"] == "Lavender" for card in cards)
+    assert cards[0]["reasons"][0].startswith("Comes in Lavender")
+    assert body["understood"]["colors"] == ["lavender"]
+
+
+def test_a_basic_color_matches_store_color_names(client, db):
+    _, cards = _recommend(client, "gray headphones")
+
+    # "Platinum Silver" counts as gray
+    assert "Platinum Silver" in {card["color"] for card in cards}
+
+
+def test_a_size_only_keeps_products_sold_in_it(client, db):
+    body, cards = _recommend(client, "size 10 sneakers")
+
+    assert cards
+    assert all(card["size"] == "10" for card in cards)
+    assert body["understood"]["size"] == "10"
+
+
+def test_a_color_nothing_comes_in_returns_no_matches(client, db):
+    _, cards = _recommend(client, "fuchsia coffee")
+
+    assert cards == []
+
+
+def test_a_discontinued_color_is_not_recommended(client, db):
+    shoe = db.execute("SELECT product_id FROM products WHERE name = 'Nike Air Force 1 Low'").fetchone()["product_id"]
+    black = [r["variant_id"] for r in db.execute(
+        "SELECT variant_id FROM product_variants WHERE product_id = %s AND color = 'Black'", (shoe,)).fetchall()]
+    db.execute("UPDATE variant_stock SET status = 'discontinued' WHERE variant_id = ANY(%s) AND store_id = 1", (black,))
+
+    _, cards = _recommend(client, "black nike sneakers")
+
+    assert all(not (c["product"]["product_id"] == shoe and c["color"] == "Black") for c in cards)

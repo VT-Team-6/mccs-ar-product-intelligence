@@ -11,7 +11,7 @@ import secure_text
 
 from fastapi.staticfiles import StaticFiles
 from routers import me, products, scan, search, shopper_products, reviews, analysis, recommendations, stores, inventory, admin, compare, reorders
-from routers import product_images, review_images, shopping_lists, variants
+from routers import chesty, product_images, review_images, shopping_lists, variants
 import auth
 
 
@@ -71,6 +71,7 @@ app.include_router(reviews.admin_router)
 app.include_router(review_images.router)
 app.include_router(analysis.router)
 app.include_router(recommendations.router)
+app.include_router(chesty.router)
 app.include_router(compare.router)
 app.include_router(inventory.product_stock_router)
 app.include_router(inventory.store_stock_router)

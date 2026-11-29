@@ -18,6 +18,7 @@ export function ScreenHeader({
   fallback,
   backLabel,
   compact = false,
+  right,
   children,
 }: {
   title: string;
@@ -32,6 +33,8 @@ export function ScreenHeader({
   // A smaller, one-line title for screens where the title is just context
   // (e.g. the store name on an inventory product), so the band stays short
   compact?: boolean;
+  // A small action at the right of the title, e.g. Ask Chesty's "New chat"
+  right?: ReactNode;
   // Anything that belongs in the band under the title, such as the Likes / History switch
   children?: ReactNode;
 }) {
@@ -55,6 +58,7 @@ export function ScreenHeader({
               </Text>
               {subtitle && <Text style={styles.subtitle}>{subtitle}</Text>}
             </View>
+            {right}
           </View>
           {children}
         </View>

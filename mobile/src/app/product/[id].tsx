@@ -14,6 +14,7 @@ import {
   type Product,
   type ProductImage,
 } from '@/api/products';
+import { optionParams, type MatchedOption } from '@/api/recommendations';
 import {
   getVariants,
   hasOptions,
@@ -275,10 +276,10 @@ export default function ShopperProductScreen() {
 
   // Opens a recommended product on its own details page. Back returns here, results intact.
   // "from" keeps Back working after a web refresh too (see UI_STANDARDS.md).
-  const openProduct = (picked: Product) => {
+  const openProduct = (picked: Product, option?: MatchedOption) => {
     const here = `/product/${id}`;
     router.push(
-      `/product/${picked.product_id}?from=${encodeURIComponent(here)}&via=recommendation` as Href,
+      `/product/${picked.product_id}?from=${encodeURIComponent(here)}&via=recommendation${optionParams(option)}` as Href,
     );
   };
 

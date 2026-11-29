@@ -256,6 +256,10 @@ class Recommendation(BaseModel):
     product: Product
     score: float
     reasons: list[str]
+    # The color/size that matched what was asked ("blue", "size 10"), so the app
+    # opens the product on it
+    color: str | None = None
+    size: str | None = None
 
 
 class UnderstoodRequest(BaseModel):
@@ -266,6 +270,9 @@ class UnderstoodRequest(BaseModel):
     brands: list[str]
     product_types: list[str]
     requirements: list[str]
+    colors: list[str] = []
+    size: str | None = None
+    fit: str | None = None
 
 
 class RecommendationResponse(BaseModel):

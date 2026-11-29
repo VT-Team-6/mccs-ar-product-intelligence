@@ -13,17 +13,17 @@ type Props = {
   productId: number;
 };
 
-type Row = {
+export type Row = {
   entry: ProductStockEntry;
   miles: number | null;
 };
 
 /** Where distances are measured from on this page. */
-type Origin = { latitude: number | null; longitude: number | null; name: string };
+export type Origin = { latitude: number | null; longitude: number | null; name: string };
 
 // Sorts nearest first, keeping stores with no coordinates last in the order the
 // API gave (store_id). A null distance must never sort as 0.
-function orderRows(entries: ProductStockEntry[], origin: Origin | null): Row[] {
+export function orderRows(entries: ProductStockEntry[], origin: Origin | null): Row[] {
   const rows = entries.map((entry) => ({
     entry,
     miles: origin

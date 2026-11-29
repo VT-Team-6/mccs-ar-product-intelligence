@@ -63,7 +63,33 @@ def recommend(
     sells (active), priced at that store, in-stock ones first. Without a store,
     the whole catalog at its average price. The store also sets the price shown
     on each card via store_inventory."""
-    user_id = user["user_id"] if user is not None else None
+    try:
+        return build_recommendations(
+            product_id=body.product_id,
+            text=body.text,
+            ranking=body.ranking.model_dump(),
+            user_id=user["user_id"] if user is not None else None,
+            store_id=store_id,
+        )
+    except KeyError:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"Product {body.product_id} not found")
+    except RuntimeError as error:  # no products in the catalog yet
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(error))
+
+
+def build_recommendations(
+    product_id: int | None,
+    text: str | None,
+    ranking: dict,
+    user_id: int | None,
+    store_id: int | None,
+    exclude_ids: list[int] | None = None,
+) -> dict:
+    """The recommendation response, for this route and Ask Chesty.
+
+    exclude_ids leaves products out (Chesty's "show me more"). Raises KeyError
+    for an unknown product and RuntimeError when there are no products.
+    """
     saved_ranks = None
     liked_ids = []
     with get_connection() as conn:
@@ -92,20 +118,41 @@ def recommend(
                 ).fetchall()
             }
 
-    try:
-        engine = get_engine()
-        result = engine.recommend(
-            product_id=body.product_id,
-            text=body.text,
-            now_ranks=body.ranking.model_dump(),
-            saved_ranks=saved_ranks,
-            liked_ids=liked_ids,
-            store_stock=store_stock,
-        )
-    except KeyError:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, f"Product {body.product_id} not found")
-    except RuntimeError as error:  # no products in the catalog yet
-        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(error))
+        # Each product's colors/sizes, so "blue" or "size 10" can be matched: at a
+        # store, the ones it sells (not discontinued) and whether each is in stock
+        options: dict[int, list[dict]] = {}
+        if resolved is not None:
+            option_rows = conn.execute(
+                """
+                SELECT v.product_id, v.color, v.size, COALESCE(vs.quantity, 0) > 0 AS in_stock
+                  FROM product_variants v
+                  LEFT JOIN variant_stock vs ON vs.variant_id = v.variant_id AND vs.store_id = %s
+                 WHERE COALESCE(vs.status, 'active') = 'active'
+                 ORDER BY v.product_id, v.color_order, v.size_order
+                """,
+                (resolved,),
+            ).fetchall()
+        else:
+            option_rows = conn.execute(
+                "SELECT product_id, color, size, TRUE AS in_stock FROM product_variants"
+                " ORDER BY product_id, color_order, size_order"
+            ).fetchall()
+        for row in option_rows:
+            options.setdefault(row["product_id"], []).append(
+                {"color": row["color"], "size": row["size"], "in_stock": row["in_stock"]}
+            )
+
+    engine = get_engine()
+    result = engine.recommend(
+        product_id=product_id,
+        text=text,
+        now_ranks=ranking,
+        saved_ranks=saved_ranks,
+        liked_ids=liked_ids,
+        store_stock=store_stock,
+        options=options,
+        exclude_ids=exclude_ids,
+    )
 
     # The engine returns product ids; add the details each card shows
     cards = result["best_matches"] + ([result["for_you"]] if result["for_you"] else [])
@@ -119,11 +166,36 @@ def recommend(
         ).fetchall()
     products = {row["product_id"]: row for row in rows}
 
+    # A card that matched a color shows that color's first photo
+    color_photos = {}
+    colored = [(c["product_id"], c["color"]) for c in cards if c.get("color")]
+    if colored:
+        with get_connection() as conn:
+            for row in conn.execute(
+                """
+                SELECT DISTINCT ON (product_id, lower(color)) product_id, lower(color) AS color, image_url
+                  FROM product_images
+                 WHERE (product_id, lower(color)) IN (SELECT * FROM unnest(%s::int[], %s::text[]))
+                 ORDER BY product_id, lower(color), image_id
+                """,
+                ([pid for pid, _ in colored], [color.lower() for _, color in colored]),
+            ).fetchall():
+                color_photos[(row["product_id"], row["color"])] = row["image_url"]
+
     def with_product(card):
         product = products.get(card["product_id"])
         if product is None:  # deleted since the engine was last rebuilt
             return None
-        return {"product": product, "score": card["score"], "reasons": card["reasons"]}
+        photo = color_photos.get((card["product_id"], (card.get("color") or "").lower()))
+        if photo:
+            product = {**product, "image_url": photo}
+        return {
+            "product": product,
+            "score": card["score"],
+            "reasons": card["reasons"],
+            "color": card.get("color"),
+            "size": card.get("size"),
+        }
 
     best = [c for c in (with_product(card) for card in result["best_matches"]) if c]
     for_you = with_product(result["for_you"]) if result["for_you"] else None
@@ -131,5 +203,6 @@ def recommend(
         _log_impressions(user_id, best, for_you, result.get("signals", {}))
 
     # How the text was read, so the shopper can see the limits the results follow
-    understood = understand(body.text, engine.brands, types_named_in(body.text or "", set(engine.types)))
+    color_names = sorted({o["color"] for os in options.values() for o in os if o.get("color")})
+    understood = understand(text, engine.brands, types_named_in(text or "", set(engine.types)), color_names)
     return {"best_matches": best, "for_you": for_you, "understood": understood}

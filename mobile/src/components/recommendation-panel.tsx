@@ -2,7 +2,12 @@ import { useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, TextInput, View } from 'react-native';
 
 import type { Product } from '@/api/products';
-import { getRecommendations, type Recommendation, type RecommendationResult } from '@/api/recommendations';
+import {
+  getRecommendations,
+  type MatchedOption,
+  type Recommendation,
+  type RecommendationResult,
+} from '@/api/recommendations';
 import { useAuth } from '@/auth/AuthContext';
 import { ProductCard } from '@/components/product-card';
 import { RankPicker } from '@/components/rank-picker';
@@ -23,7 +28,7 @@ type Props = {
   category?: string | null;
   // Advanced Search has no product, so the text is what it searches for
   textRequired?: boolean;
-  onOpenProduct: (product: Product) => void;
+  onOpenProduct: (product: Product, option?: MatchedOption) => void;
   // Called when the questions or results appear, so the page can scroll to them
   onStepChange?: () => void;
 };
@@ -173,13 +178,13 @@ function ResultCard({
 }: {
   item: Recommendation;
   label?: string;
-  onOpen: (product: Product) => void;
+  onOpen: (product: Product, option?: MatchedOption) => void;
   highlight?: boolean;
 }) {
   return (
     <ProductCard
       product={item.product}
-      onPress={() => onOpen(item.product)}
+      onPress={() => onOpen(item.product, { color: item.color, size: item.size })}
       event={label}
       meta={item.reasons.join(' · ')}
       style={highlight ? styles.highlight : undefined}

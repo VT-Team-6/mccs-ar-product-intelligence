@@ -59,7 +59,7 @@ from for_you_model import load_weights
 from categories import categories_named_in, criteria_for
 from preferences import CRITERIA, has_ranking, rank_weights
 from recommendation import build_tfidf_matrix
-from text_parsing import REQUIREMENTS, mentions, parse_request
+from text_parsing import COLOR_FAMILIES, REQUIREMENTS, color_matches, mentions, parse_request, size_matches
 
 # Tuned on the test set (scripts/evaluate_recommendations.py --tune): 0.741 -> 0.842
 TFIDF_WEIGHT, EMBEDDING_WEIGHT = 0.2, 0.8
@@ -259,8 +259,15 @@ class RecommendationEngine:
         saved_ranks: dict | None = None,
         liked_ids: list[int] | None = None,
         store_stock: dict[int, dict] | None = None,
+        options: dict[int, list[dict]] | None = None,
+        exclude_ids: list[int] | None = None,
     ) -> dict:
         """Up to 3 best matches plus one "for you" pick, each with reasons.
+
+        options is each product's colors/sizes on sale: {product_id: [{"color",
+        "size", "in_stock"}]}. A color, size or fit in the text ("blue", "size 10",
+        "women's") then only keeps products that come in it, and each card says
+        which color/size matched so the app can open on it.
 
         store_stock is what the shopper's store sells: {product_id: {"price": ..,
         "in_stock": ..}}. With it, only those products are recommended, priced at
@@ -274,7 +281,9 @@ class RecommendationEngine:
             raise KeyError(f"Product {product_id} is not in the catalog")
 
         prices = self._prices_at(store_stock)
-        parsed = parse_request(text, self.brands) if text else None
+        options = options or {}
+        color_names = sorted({v["color"] for vs in options.values() for v in vs if v.get("color")})
+        parsed = parse_request(text, self.brands, color_names) if text else None
         named_types = types_named_in(text, set(self.types)) if text else set()
         # Alternatives to a product stay in its category: no coffee for a shoe.
         # A search that names a category ("earbuds for running") stays in it too.
@@ -297,17 +306,21 @@ class RecommendationEngine:
                 self.types[i] for i in range(len(self.ids))
                 if self.categories[i] in allowed or self.categories[i] is None
             }
+        excluded = set(exclude_ids or [])
         candidates = np.array([
             i for i, pid in enumerate(self.ids)
-            if pid != product_id
+            if pid != product_id and pid not in excluded
             and (not allowed or self.categories[i] in allowed
                  or (uncategorized_ok and self.categories[i] is None))
             and (store_stock is None or pid in store_stock)
             and self._within_limits(i, parsed, prices)
             and (not named_types or self.types[i] in named_types)
+            and self._option_match(i, parsed, options) is not None
         ])
         if len(candidates) == 0:
             return {"best_matches": [], "for_you": None, "signals": {}}
+        # The color/size that matched each candidate, and whether it's in stock
+        picked = {int(i): self._option_match(i, parsed, options) for i in candidates}
 
         # Price phrases say nothing about the product, so they're left out of the match
         match_text = parsed.remaining_text if parsed and parsed.remaining_text else text
@@ -353,16 +366,23 @@ class RecommendationEngine:
         out_of_stock = np.array([
             store_stock is not None and not store_stock[pid].get("in_stock", False) for pid in ids
         ])
-        order = sorted(pool, key=lambda j: (-met[j], out_of_stock[j], -final[j], ids[j]))
+        # The color/size asked for being in stock counts, not just the product
+        option_out = np.array([not picked[int(i)]["in_stock"] for i in candidates])
+        order = sorted(pool, key=lambda j: (-met[j], option_out[j], out_of_stock[j], -final[j], ids[j]))
         top = order[:BEST_MATCHES]
 
         best = [
-            self._card(candidates[j], final[j], similarity[j], scores[j], now_ranks if personalized else None)
+            self._with_option(
+                self._card(candidates[j], final[j], similarity[j], scores[j], now_ranks if personalized else None),
+                picked[int(candidates[j])],
+            )
             for j in top
         ]
         for_you, signals = self._for_you(
             candidates, order, final, similarity, scores, now_ranks, saved_ranks, liked_ids or [], met
         )
+        if for_you is not None:
+            for_you = self._with_option(for_you, picked[self.index[for_you["product_id"]]])
         # signals: the for-you signals of each product in the pool, so the cards
         # shown can be logged for learning to rank
         return {"best_matches": best, "for_you": for_you, "signals": signals}
@@ -389,6 +409,56 @@ class RecommendationEngine:
         if parsed.brands and self.products[i].get("brand") not in parsed.brands:
             return False
         return True
+
+    def _option_match(self, i: int, parsed, options: dict[int, list[dict]]) -> dict | None:
+        """The color/size/fit asked for, for one product: None if it doesn't come in
+        them, else {"color", "size", "in_stock"} for the best matching option
+        (color/size are None when nothing about them was asked)."""
+        no_ask = {"color": None, "size": None, "in_stock": True}
+        if parsed is None or not (parsed.colors or parsed.size or parsed.fit):
+            return no_ask
+        product = self.products[i]
+        if parsed.fit and product.get("fit") and product["fit"] != parsed.fit:
+            return None
+        if not (parsed.colors or parsed.size):
+            return no_ask
+        variants = options.get(int(self.ids[i]), [])
+        has_colors = any(v.get("color") for v in variants)
+        # A product without colors only counts for a color its name/description says
+        if parsed.colors and not has_colors:
+            words = [w for c in parsed.colors for w in COLOR_FAMILIES.get(c, [c])]
+            if not mentions(self.product_text[i], words):
+                return None
+        matching = [
+            v for v in variants
+            if (not parsed.colors or not has_colors or color_matches(v.get("color"), parsed.colors))
+            and (not parsed.size or size_matches(v.get("size"), parsed.size))
+        ]
+        if not matching:
+            return None
+        best = next((v for v in matching if v.get("in_stock")), matching[0])
+        return {
+            "color": best.get("color") if parsed.colors and has_colors else None,
+            "size": best.get("size") if parsed.size else None,
+            "in_stock": bool(best.get("in_stock")),
+        }
+
+    @staticmethod
+    def _with_option(card: dict, option: dict) -> dict:
+        """Adds the matched color/size to a card, and says so first in its reasons."""
+        card = {**card, "color": option["color"], "size": option["size"]}
+        said = None
+        if option["color"] and option["size"]:
+            said = f"Comes in {option['color']}, size {option['size']}"
+        elif option["color"]:
+            said = f"Comes in {option['color']}"
+        elif option["size"]:
+            said = f"Comes in size {option['size']}"
+        if said:
+            if not option["in_stock"]:
+                said += " (out of stock here)"
+            card["reasons"] = [said] + [r for r in card["reasons"] if r != "Good match"][:1]
+        return card
 
     def _requirements_met(self, candidates: np.ndarray, parsed) -> np.ndarray:
         """Share (0-1) of the asked-for requirements each candidate mentions."""
