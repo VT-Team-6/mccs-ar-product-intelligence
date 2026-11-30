@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Pressable,
@@ -12,7 +12,7 @@ import { useAuth } from "@/auth/AuthContext";
 import { signInWithRedirect } from "aws-amplify/auth";
 
 import { GoogleLogo } from "@/components/ui/google-logo";
-import { Brand, Colors } from "@/constants/theme";
+import { Colors } from "@/constants/theme";
 import { useTheme } from "@/hooks/use-theme";
 
 type LoginProps = {
@@ -35,8 +35,10 @@ export default function LoginForm({
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const passwordRef = useRef<TextInput>(null);
 
   async function handleLogin() {
+    if (loading) return;
     try {
       setError("");
       setLoading(true);
@@ -96,6 +98,10 @@ export default function LoginForm({
         autoCapitalize="none"
         autoCorrect={false}
         keyboardType="email-address"
+        // The keyboard's Next key moves on to the password
+        returnKeyType="next"
+        submitBehavior="submit"
+        onSubmitEditing={() => passwordRef.current?.focus()}
       />
 
       <Text style={styles.label}>Password</Text>
@@ -106,6 +112,10 @@ export default function LoginForm({
         value={password}
         onChangeText={setPassword}
         secureTextEntry
+        ref={passwordRef}
+        // The keyboard's Go key signs in, same as the Sign in button
+        returnKeyType="go"
+        onSubmitEditing={handleLogin}
       />
 
       <Pressable style={styles.forgotPassword} onPress={onToPasswordReset}>
@@ -271,7 +281,8 @@ const makeStyles = (theme: (typeof Colors)["light" | "dark"]) =>
     primaryButton: {
       height: 44,
       borderRadius: 5,
-      backgroundColor: Brand.navy,
+      // A clear blue so the button reads as tappable (navy looked grayed out)
+      backgroundColor: "#2F80ED",
       alignItems: "center",
       justifyContent: "center",
     },

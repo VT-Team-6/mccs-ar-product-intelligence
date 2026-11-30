@@ -10,7 +10,7 @@ import {
 
 import { signUp } from "aws-amplify/auth";
 
-import { Brand, Colors } from "@/constants/theme";
+import { Colors } from "@/constants/theme";
 import { useTheme } from "@/hooks/use-theme";
 
 type RegisterProps = {
@@ -196,7 +196,8 @@ const makeStyles = (theme: (typeof Colors)["light" | "dark"]) =>
     primaryButton: {
       height: 44,
       borderRadius: 5,
-      backgroundColor: Brand.navy,
+      // A clear blue so the button reads as tappable (navy looked grayed out)
+      backgroundColor: "#2F80ED",
       alignItems: "center",
       justifyContent: "center",
     },
