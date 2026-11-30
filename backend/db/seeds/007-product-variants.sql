@@ -12,8 +12,9 @@
 -- Colors are on one showcase product per type (Air Force 1, JanSport
 -- SuperBreak, Sony WH-1000XM4C), each with photos per color (008-product-photos.sql);
 -- a color without its own photos would just show the main photo. Folgers
--- Classic Roast and Dove Daily Moisture are the size showcases, with the sizes
--- really sold.
+-- Classic Roast, Dove Daily Moisture and SheaMoisture Curl & Shine are the
+-- size showcases, with the sizes really sold (the SheaMoisture 13 fl oz also
+-- has its real barcode, 009-product-barcodes.sql).
 
 -- Products loaded by the seeds get their default variant and its stock
 -- (the trigger only covers products added after the migration ran).
@@ -50,7 +51,8 @@ DECLARE
     -- Every other coffee/shampoo gets its own size plus a made-up double size.
     real_sizes     JSONB := '{
         "Folgers Classic Roast Ground Coffee, 11.3 oz": [["25.9 oz", 1], ["40.3 oz", 1.45]],
-        "Dove Daily Moisture Shampoo, 12 fl oz": [["8.5 fl oz", 1], ["28 fl oz", 2.5]]
+        "Dove Daily Moisture Shampoo, 12 fl oz": [["8.5 fl oz", 1], ["28 fl oz", 2.5]],
+        "SheaMoisture Coconut & Hibiscus Curl & Shine Shampoo, 13 fl oz": [["13 fl oz", 1], ["24 fl oz", 1.6]]
     }';
     factor         NUMERIC;
     color_hex_2    TEXT;

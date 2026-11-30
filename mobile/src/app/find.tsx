@@ -266,7 +266,7 @@ export default function FindScreen() {
             <Pressable
               onPress={() => router.push("/scan" as Href)}
               accessibilityRole="button"
-              accessibilityLabel="Scan a QR code"
+              accessibilityLabel="Scan a QR code or barcode"
               hitSlop={6}
               style={({ pressed }) => [styles.icon, pressed && styles.pressed]}
             >

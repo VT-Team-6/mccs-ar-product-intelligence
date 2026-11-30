@@ -332,6 +332,11 @@ class RecommendationEngine:
             # the kind on screen), so everything of that kind counts. Long searches
             # and loosely related products score low on raw similarity alone.
             strong = np.ones(len(candidates), dtype=bool)
+        if parsed and parsed.brands and not named_types and not _words_besides(
+                parsed.remaining_text, parsed.brands):
+            # Just a brand ("SheaMoisture"): the candidates are already only that
+            # brand, so everything it makes counts
+            strong = np.ones(len(candidates), dtype=bool)
         similarity = np.minimum(similarity + REQUIREMENT_SIMILARITY_BONUS * met, 1.0)
         ids = np.array(self.ids)[candidates]
 
@@ -751,3 +756,10 @@ def get_engine() -> RecommendationEngine:
     if _engine is None:
         raise RuntimeError("There are no products to recommend")
     return _engine
+
+def _words_besides(text: str | None, brands) -> bool:
+    """Whether the text says anything besides the brand names in it."""
+    rest = text or ""
+    for brand in brands:
+        rest = re.sub(re.escape(brand), " ", rest, flags=re.I)
+    return bool(re.search(r"[A-Za-z0-9]", rest))

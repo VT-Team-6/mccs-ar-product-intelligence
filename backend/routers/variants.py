@@ -6,8 +6,10 @@
 """
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, Field
 
 import auth
+import barcodes
 import low_stock
 import reorders
 import stock
@@ -212,3 +214,44 @@ def write_variant_status(
             return variants.store_variants(conn, store_id, product_id)
         except stock.InventoryError as error:
             raise _http_error(error) from error
+
+
+class BarcodeUpdate(BaseModel):
+    # The color (shoes) or size (coffee, shampoo) the barcode is for; both
+    # empty for a product without options
+    color: str | None = Field(default=None, max_length=40)
+    size: str | None = Field(default=None, max_length=20)
+    # The digits under the bars; several separated by commas; empty removes them
+    barcode: str | None = Field(default=None, max_length=200)
+
+
+@admin_router.get("/{product_id}/barcodes")
+def read_barcodes(
+    product_id: int,
+    user=Depends(auth.require_authenticated_user),
+) -> list[dict]:
+    """Each color/size of the product (or the product itself) with its store
+    barcode, for the QR & Barcode screen. Barcodes are printed on the
+    products, so any signed-in staff member can see them."""
+    with get_connection() as conn:
+        product = _require_product(conn, product_id)
+        return barcodes.list_product_barcodes(conn, product_id, product["category"])
+
+
+@admin_router.put("/{product_id}/barcodes")
+def write_barcode(
+    product_id: int,
+    body: BarcodeUpdate,
+    user=Depends(require_permission("create_products")),
+) -> list[dict]:
+    """Save or remove the barcode of one color/size; the same staff who can
+    edit the product can change it."""
+    with get_connection() as conn:
+        require_product_owner(conn, user, product_id)
+        product = _require_product(conn, product_id)
+        try:
+            return barcodes.set_product_barcode(
+                conn, product_id, product["category"], body.color, body.size, body.barcode
+            )
+        except barcodes.BarcodeError as error:
+            raise HTTPException(status_code=error.status, detail=error.detail) from error

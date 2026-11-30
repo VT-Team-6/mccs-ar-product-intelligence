@@ -147,6 +147,15 @@ class LikedOption(BaseModel):
     size: str | None = None
 
 
+class ScannedProduct(Product):
+    """A product found by scanning. A store barcode belongs to one color
+    (shoes) or size (coffee, shampoo), so the product page can open on it;
+    both are null for a QR code or a product without options."""
+
+    scanned_color: str | None = None
+    scanned_size: str | None = None
+
+
 class MyProduct(Product):
     """A product seen by a signed-in shopper, with their current like state."""
 

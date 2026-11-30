@@ -1,5 +1,5 @@
 import { useFocusEffect, useRouter, type Href } from "expo-router";
-import { useCallback, useState } from "react";
+import { useCallback, useState, type ReactNode } from "react";
 import { Image, Pressable, ScrollView, StyleSheet, View } from "react-native";
 
 import { listProductHistory, type HistoryItem } from "@/api/me";
@@ -18,21 +18,28 @@ export function RecentlyViewed({
   from,
   limit = 10,
   size = 96,
+  whenEmpty = null,
 }: {
   from: string;
   limit?: number;
   size?: number;
+  // Shown instead once History turns out to be empty (a new account), e.g.
+  // an Explore row; nothing shows while it's still loading
+  whenEmpty?: ReactNode;
 }) {
   const router = useRouter();
   const theme = useTheme();
   const { profile } = useAuth();
   const [viewed, setViewed] = useState<HistoryItem[]>([]);
+  // Whether History has loaded, so the empty fallback doesn't flash first
+  const [loaded, setLoaded] = useState(false);
 
   // Refreshes each time the screen shows, so a product just opened comes first
   useFocusEffect(
     useCallback(() => {
       if (!profile) {
         setViewed([]);
+        setLoaded(false);
         return;
       }
       let cancelled = false;
@@ -42,6 +49,7 @@ export function RecentlyViewed({
           // History lists each product once per color/size (the White and the
           // Black Air Force 1), each with that one's photo
           setViewed(page.items.slice(0, limit));
+          setLoaded(true);
         })
         .catch(() => undefined);
       return () => {
@@ -50,7 +58,7 @@ export function RecentlyViewed({
     }, [profile, limit]),
   );
 
-  if (viewed.length === 0) return null;
+  if (viewed.length === 0) return loaded ? <>{whenEmpty}</> : null;
 
   return (
     <View style={styles.section}>

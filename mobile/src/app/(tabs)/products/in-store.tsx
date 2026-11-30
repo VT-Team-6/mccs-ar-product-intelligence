@@ -43,6 +43,7 @@ import {
 import { useTheme } from '@/hooks/use-theme';
 import { useStore } from '@/store/StoreContext';
 import { VariantLines } from '@/components/variant-lines';
+import { makeMissCounter, SCAN_TYPES } from '@/utils/scanned-product';
 
 // What the last scan did, shown as a banner above the list
 type ScanNotice = {
@@ -84,6 +85,8 @@ function InStoreShoppingContent() {
   // The camera reports the same code many times a second. This stops a
   // second scan from starting while the first one is still being handled.
   const handlingScan = useRef(false);
+  // Quiet about passing misreads (see makeMissCounter)
+  const keepsMissing = useRef(makeMissCounter());
 
   const loadActiveList = useCallback(async () => {
     setLoading(true);
@@ -163,12 +166,13 @@ function InStoreShoppingContent() {
     setScanning(true);
   };
 
-  // A QR code was read: find the product, then check it off the active list.
+  // A QR code or barcode was read: find the product, then check it off the
+  // active list. A passing misread (a barcode caught at an angle) stays quiet
+  // and the camera keeps scanning; only a code read again and again gets a
+  // message (see makeMissCounter).
   const handleScanned = async ({ data }: { data: string }) => {
     if (handlingScan.current) return;
     handlingScan.current = true;
-    setScanning(false);
-    setBusy(true);
 
     try {
       // The same lookup the Home scanner uses
@@ -177,24 +181,33 @@ function InStoreShoppingContent() {
       );
       const product = await response.json();
       if (!response.ok) {
-        setNotice({
-          tone: 'problem',
-          text: product.detail ?? 'That QR code is not an MCCS product.',
-        });
+        if (keepsMissing.current(data)) {
+          setScanning(false);
+          setNotice({
+            tone: 'problem',
+            text: product.detail ?? 'That code is not an MCCS product.',
+          });
+        }
         return;
       }
 
+      setScanning(false);
+      setBusy(true);
       const result = await checkOffScanned(product.product_id);
       if (result.list) setList(result.list);
       setNotice(scanNotice(result.status, product.product_id, product.name));
     } catch {
+      setScanning(false);
       setNotice({
         tone: 'problem',
         text: 'Could not reach the server. Try again, or tap the item to check it off.',
       });
     } finally {
       setBusy(false);
-      handlingScan.current = false;
+      // A short pause after a quiet miss, so the camera isn't flooded with lookups
+      setTimeout(() => {
+        handlingScan.current = false;
+      }, 250);
     }
   };
 
@@ -376,11 +389,11 @@ function InStoreShoppingContent() {
                   <CameraView
                     style={styles.camera}
                     facing="back"
-                    barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
+                    barcodeScannerSettings={{ barcodeTypes: [...SCAN_TYPES] }}
                     onBarcodeScanned={handleScanned}
                   />
                   <ThemedText type="small" themeColor="textSecondary" style={styles.cameraHint}>
-                    Point the camera at the product's QR tag.
+                    Point the camera at the product's QR tag or barcode.
                   </ThemedText>
                   <AppButton
                     label="Cancel"

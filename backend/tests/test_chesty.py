@@ -343,3 +343,39 @@ def test_follow_ups_are_three_different_features(client, db):
         best = compared["comparison"][0]["product_id"]
         reviews = _ask(client, "What do reviews say about the best pick?", compared["context"])
         assert reviews["best_matches"][0]["product"]["product_id"] == best
+
+
+def test_does_this_store_sell_a_brand_even_misspelled(client, db):
+    for message in [
+        "Does this store sell SheaMoisture products?",
+        "Does this store sell SheaMositure Products?",
+        "Does this store sell Shea Mositure Products?",
+        "do you carry shea moisture",
+    ]:
+        answer = _ask(client, message)
+        assert answer["intent"] == "find", message
+        assert answer["context"]["search"]["brands"] == ["SheaMoisture"], message
+        assert answer["reply"].startswith("Yes, MCCS Main Exchange carries SheaMoisture"), message
+        assert answer["best_matches"]
+        assert all(card["product"]["brand"] == "SheaMoisture" for card in answer["best_matches"])
+
+
+def test_misspelled_brand_in_a_search(client, db):
+    answer = _ask(client, "timberlnd boots")
+    assert answer["context"]["search"]["brands"] == ["Timberland"]
+    assert answer["reply"].startswith("Here are")
+
+
+def test_brand_question_with_nothing_in_the_store(client, db):
+    # Store 2 doesn't carry every brand; asking about one it lacks says so
+    lacking = db.execute(
+        """SELECT p.brand FROM products p
+            WHERE p.brand IS NOT NULL AND length(p.brand) >= 6
+              AND NOT EXISTS (SELECT 1 FROM inventory i WHERE i.product_id = p.product_id
+                                AND i.store_id = 2 AND i.status = 'active')
+            LIMIT 1"""
+    ).fetchone()
+    if lacking is None:
+        return
+    answer = _ask(client, f"does this store sell {lacking['brand']}", store_id=2)
+    assert answer["intent"] == "find"

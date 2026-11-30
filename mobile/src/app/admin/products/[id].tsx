@@ -315,7 +315,7 @@ export default function ProductScreen() {
             <ThemedView style={styles.actions}>
               {canEdit && optionsFor(product.category).length > 0 && (
                 <ActionButton
-                  label="Colors & sizes"
+                  label="Colors & Sizes"
                   onPress={() =>
                     router.push({
                       pathname: "/admin/products/options/[id]",
@@ -347,7 +347,7 @@ export default function ProductScreen() {
                 />
               )}
               <ActionButton
-                label="QR code"
+                label="QR & Barcode"
                 onPress={() => setQrVisible(true)}
               />
               <ActionButton
@@ -372,6 +372,7 @@ export default function ProductScreen() {
           product={product}
           visible={qrVisible}
           onClose={() => setQrVisible(false)}
+          canEdit={canEdit}
         />
       )}
       {product && (
