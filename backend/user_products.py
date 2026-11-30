@@ -12,6 +12,7 @@ from typing import Any, Literal
 from psycopg import Connection, sql
 
 from pagination import InvalidCursor, decode_cursor, encode_cursor
+from color_view import apply_option, option_for
 
 # Columns every product response carries, aliased so the joins below can use a
 # bare `p` for products. Keeps responses the same shape as GET /api/products/{id}.
@@ -66,11 +67,13 @@ LikedSort = Literal["recent", "name", "rating", "price"]
 
 # Newest like first, then stable tie-breakers so keyset paging never skips or
 # repeats a row when two products share a sort value.
+# A liked color/size sorts by its own price (look.price), else the product's.
+_LIKE_PRICE = "COALESCE(look.price, i.price)"
 _SORT_ORDERS = {
-    "recent": "lit.liked_at DESC, p.product_id DESC",
-    "name": "p.name ASC, p.product_id ASC",
-    "rating": "s.average_rating DESC NULLS LAST, p.product_id ASC",
-    "price": "i.price ASC NULLS LAST, p.product_id ASC",
+    "recent": "lit.liked_at DESC, lit.like_id DESC",
+    "name": "p.name ASC, lit.like_id ASC",
+    "rating": "s.average_rating DESC NULLS LAST, lit.like_id ASC",
+    "price": f"{_LIKE_PRICE} ASC NULLS LAST, lit.like_id ASC",
 }
 
 NO_STORE_SORT_DETAIL = "Select a store to sort by price."
@@ -130,45 +133,45 @@ def _resume_after(sort: LikedSort, values: dict[str, Any]) -> tuple[str, tuple]:
     cursor's store (i.price).
     """
     last = values["v"]
-    product_id = values["id"]
+    like_id = values["id"]
 
     # Rating sort: best first (DESC NULLS LAST)
     if sort == "rating":
         column = "s.average_rating"
         if last is None:
             # Sort remaining NULLS by product_id ascending.
-            return f" AND ({column} IS NULL AND p.product_id > %s)", (product_id,)
+            return f" AND ({column} IS NULL AND lit.like_id > %s)", (like_id,)
         return (
             f" AND ({column} < %s"
-            f" OR ({column} = %s AND p.product_id > %s)"
+            f" OR ({column} = %s AND lit.like_id > %s)"
             f" OR {column} IS NULL)",
-            (last, last, product_id),
+            (last, last, like_id),
         )
 
     # Price sort: cheapest first (ASC NULLS LAST) 
     if sort == "price":
-        column = "i.price"
+        column = _LIKE_PRICE
         if last is None:
-            return f" AND ({column} IS NULL AND p.product_id > %s)", (product_id,)
+            return f" AND ({column} IS NULL AND lit.like_id > %s)", (like_id,)
         return (
             f" AND ({column} > %s"
-            f" OR ({column} = %s AND p.product_id > %s)"
+            f" OR ({column} = %s AND lit.like_id > %s)"
             f" OR {column} IS NULL)",
-            (last, last, product_id),
+            (last, last, like_id),
         )
 
     # Recent sort
     if sort == "recent":
         return (
             " AND (lit.liked_at < %s"
-            " OR (lit.liked_at = %s AND p.product_id < %s))",
-            (last, last, product_id),
+            " OR (lit.liked_at = %s AND lit.like_id < %s))",
+            (last, last, like_id),
         )
 
     # Alphabetical sort
     return (
-        " AND (p.name > %s OR (p.name = %s AND p.product_id > %s))",
-        (last, last, product_id),
+        " AND (p.name > %s OR (p.name = %s AND lit.like_id > %s))",
+        (last, last, like_id),
     )
 
 
@@ -180,10 +183,10 @@ def _cursor_for(last_row: dict, sort: LikedSort, store_id: int | None) -> str:
     elif sort == "price":
         # store_inventory is None whenever the store has no row for the
         # product
-        value = (last_row["store_inventory"] or {}).get("price")
+        value = last_row["sort_price"]
     else:
         value = last_row["rating"]
-    return encode_cursor({"v": value, "id": last_row["product_id"], "s": store_id})
+    return encode_cursor({"v": value, "id": last_row["like_id"], "s": store_id})
 
 
 def _page(rows: list[dict], limit: int) -> tuple[list[dict], bool]:
@@ -199,13 +202,15 @@ def _product_from_row(row: dict, is_liked: bool) -> dict:
 def get_product_for_user(
     conn: Connection, user_id: int, product_id: int, store_id: int | None = None
 ) -> dict:
-    """One product plus this user's current like state (``is_liked``)."""
+    """One product plus this user's like state: ``is_liked`` when any color/size
+    is liked, and ``liked_options`` saying which (color and size, either may be null)."""
     product = _fetch_product(conn, product_id, store_id)
     liked = conn.execute(
-        "SELECT 1 FROM user_product_likes WHERE user_id = %s AND product_id = %s",
+        "SELECT color, size FROM user_product_likes WHERE user_id = %s AND product_id = %s"
+        " ORDER BY liked_at, like_id",
         (user_id, product_id),
-    ).fetchone()
-    return {**product, "is_liked": liked is not None}
+    ).fetchall()
+    return {**product, "is_liked": bool(liked), "liked_options": [dict(row) for row in liked]}
 
 
 def list_liked_products(
@@ -229,20 +234,30 @@ def list_liked_products(
 
     filter_sql, filter_params = _text_filter(query)
     sql_text = sql.SQL("""
-        SELECT {columns}, lit.liked_at, lit.color AS liked_color,
-               -- The liked color's first photo, shown instead of the main one
-               (SELECT pi.image_url FROM product_images pi
-                 WHERE pi.product_id = p.product_id AND lower(pi.color) = lower(lit.color)
-                 ORDER BY pi.image_id LIMIT 1) AS liked_image
+        SELECT {columns}, lit.like_id, lit.liked_at,
+               lit.color AS liked_color, lit.size AS liked_size,
+               {like_price} AS sort_price
         FROM user_product_likes lit
         JOIN products p ON p.product_id = lit.product_id
         LEFT JOIN product_review_stats s
             ON s.product_id = p.product_id
         {inventory_join}
+        -- The liked color/size's own price at the store, for sorting by price
+        LEFT JOIN LATERAL (
+            SELECT min(vs.price) AS price
+              FROM variant_stock vs
+              JOIN product_variants v ON v.variant_id = vs.variant_id
+             WHERE (lit.color IS NOT NULL OR lit.size IS NOT NULL)
+               AND v.product_id = p.product_id AND vs.store_id = i.store_id
+               AND vs.status = 'active'
+               AND (lit.color IS NULL OR lower(v.color) = lower(lit.color))
+               AND (lit.size IS NULL OR lower(v.size) = lower(lit.size))
+        ) look ON true
         WHERE lit.user_id = %s AND p.deleted_at IS NULL{filter_sql}
     """).format(
         columns=_product_columns(store_id),
         inventory_join=_store_inventory_join(store_id),
+        like_price=sql.SQL(_LIKE_PRICE),
         filter_sql=sql.SQL(filter_sql),
     )
     params: tuple = (user_id, *filter_params)
@@ -264,11 +279,16 @@ def list_liked_products(
 
     sql_text += sql.SQL(f" ORDER BY {_SORT_ORDERS[sort]} LIMIT %s")
     rows, has_more = _page(conn.execute(sql_text, (*params, limit + 1)).fetchall(), limit)
-    for row in rows:
-        if row.get("liked_image"):
-            row["image_url"] = row["liked_image"]
+    next_cursor = _cursor_for(rows[-1], sort, store_id) if has_more else None
+    # Each like shows its color/size: that one's first photo, price and stock
+    items = [
+        apply_option(conn, row, row["liked_color"], store_id, row["liked_size"])
+        for row in rows
+    ]
+    for item in items:
+        item.pop("sort_price", None)
     # return the rows and a cursor for the last row if there is another page, else None
-    return rows, _cursor_for(rows[-1], sort, store_id) if has_more else None
+    return items, next_cursor
 
 
 def list_product_history(
@@ -279,33 +299,22 @@ def list_product_history(
     cursor: str | None,
     store_id: int | None = None,
 ) -> tuple[list[dict], str | None]:
-    """Show the latest viewing per product, store, and day.
+    """Viewed and scanned products, newest first, each color/size once.
 
-    Full interaction history remains stored in PostgreSQL.
-    Likes and unlikes are excluded only from this response.
+    The White and Black Air Force 1 are two entries; viewing one again moves
+    it to the top instead of listing it twice. Every event stays stored, and
+    likes and unlikes are left out of this list.
+    ``is_liked`` says whether that color/size is liked (or the whole product).
     """
     filter_sql, filter_params = _text_filter(query)
     sql_text = sql.SQL("""
-        WITH ranked_history AS (
-            SELECT
-                h.history_id,
-                ROW_NUMBER() OVER (
-                    PARTITION BY
-                        h.product_id,
-                        h.store_id,
-                        (h.occurred_at AT TIME ZONE 'UTC')::date
-                    ORDER BY
-                        h.occurred_at DESC,
-                        h.history_id DESC
-                ) AS row_num
-            FROM user_product_history h
-            WHERE h.user_id = %s
-              AND h.interaction::text IN (
-                  'scanned',
-                  'viewed',
-                  'viewed-from-search',
-                  'viewed-from-recommendation'
-              )
+        WITH latest AS (
+            SELECT DISTINCT ON (h.product_id, lower(COALESCE(h.color, '')), lower(COALESCE(h.size, '')))
+                   h.history_id
+              FROM user_product_history h
+             WHERE h.user_id = %s AND h.interaction::text IN {views}
+             ORDER BY h.product_id, lower(COALESCE(h.color, '')), lower(COALESCE(h.size, '')),
+                      h.occurred_at DESC, h.history_id DESC
         )
         SELECT
             h.history_id,
@@ -314,33 +323,39 @@ def list_product_history(
             h.store_id,
             st.name AS store_name,
             h.price_at_interaction,
+            h.color AS viewed_color,
+            h.size AS viewed_size,
             {columns},
             lit.user_id IS NOT NULL AS is_liked
-        FROM ranked_history rh
-        JOIN user_product_history h
-            ON h.history_id = rh.history_id
+        FROM latest
+        JOIN user_product_history h ON h.history_id = latest.history_id
         JOIN products p
             ON p.product_id = h.product_id
         LEFT JOIN product_review_stats s
             ON s.product_id = p.product_id
         LEFT JOIN stores st
             ON st.store_id = h.store_id
-        LEFT JOIN user_product_likes lit
-            ON lit.product_id = p.product_id
-           AND lit.user_id = %s
+        -- This color/size liked, or the product as a whole
+        LEFT JOIN LATERAL (
+            SELECT l.user_id FROM user_product_likes l
+             WHERE l.product_id = p.product_id AND l.user_id = %s
+               AND ((l.color IS NULL AND l.size IS NULL)
+                 OR (lower(COALESCE(l.color, '')) = lower(COALESCE(h.color, ''))
+                     AND lower(COALESCE(l.size, '')) = lower(COALESCE(h.size, ''))))
+             LIMIT 1
+        ) lit ON true
         {inventory_join}
-        WHERE rh.row_num = 1
-          AND h.user_id = %s
-          AND p.deleted_at IS NULL
+        WHERE p.deleted_at IS NULL
           {filter_sql}
     """).format(
         columns=_product_columns(store_id),
         inventory_join=_store_inventory_join(store_id),
+        views=sql.SQL(_VIEWS),
         filter_sql=sql.SQL(filter_sql),
     )
-    params: tuple = (user_id, user_id, user_id, *filter_params)
+    params: tuple = (user_id, user_id, *filter_params)
 
-    # Apply pagination after repeated views have been grouped.
+    # Resume after the last entry of the previous page
     if cursor:
         try:
             values = decode_cursor(cursor, ("at", "id"))
@@ -364,7 +379,12 @@ def list_product_history(
             "store_id": row["store_id"],
             "store_name": row["store_name"],
             "price_at_interaction": row["price_at_interaction"],
-            "product": _product_from_row(row, row["is_liked"]),
+            "color": row["viewed_color"],
+            "size": row["viewed_size"],
+            # Shown in the color/size it was viewed in: that one's photo and price
+            "product": apply_option(
+                conn, _product_from_row(row, row["is_liked"]), row["viewed_color"], store_id, row["viewed_size"]
+            ),
         }
         for row in rows
     ]
@@ -385,39 +405,62 @@ def set_liked(
     liked: bool,
     store_id: int | None = None,
     color: str | None = None,
+    size: str | None = None,
 ) -> dict:
-    """Set this user's like state, recording a history event on a real change.
+    """Like or unlike a product in one color/size, recording a history event on a real change.
 
-    Idempotent: liking an already liked product (or unliking one that is not
-    liked) succeeds without writing a second event. Unliking never removes
-    history, so the timeline still shows the earlier interaction.
+    Each color of a shoe and each size of coffee is its own like (see
+    color_view.option_for); a shoe size is ignored. Liking one replaces a like
+    of the product as a whole. Unliking a color/size removes that one (and a
+    whole-product like); unliking without one removes every like of the product.
+
+    Idempotent: repeating a like or an unlike writes nothing. Unliking never
+    removes history, so the timeline still shows the earlier interaction.
     """
-    _fetch_product(conn, product_id, store_id)
+    product = _fetch_product(conn, product_id, store_id)
+    color, size = option_for(product["category"], color, size)
+    has_option = color is not None or size is not None
 
-    already_liked = conn.execute(
-        "SELECT 1 FROM user_product_likes WHERE user_id = %s AND product_id = %s",
-        (user_id, product_id),
-    ).fetchone() is not None
-
-    color = (color or "").strip()[:40] or None
-    if liked and not already_liked:
-        conn.execute(
-            "INSERT INTO user_product_likes (product_id, user_id, color) VALUES (%s, %s, %s)",
-            (product_id, user_id, color),
-        )
-        _append_history(conn, user_id, product_id, "liked", store_id)
-    elif liked and color:
-        # Liked again while viewing another color: remember that color instead
-        conn.execute(
-            "UPDATE user_product_likes SET color = %s WHERE user_id = %s AND product_id = %s",
-            (color, user_id, product_id),
-        )
-    elif not liked and already_liked:
-        conn.execute(
-            "DELETE FROM user_product_likes WHERE user_id = %s AND product_id = %s",
-            (user_id, product_id),
-        )
-        _append_history(conn, user_id, product_id, "unliked", store_id)
+    if liked:
+        if has_option:
+            # Liked from a list earlier without picking one: now it's this one
+            conn.execute(
+                "DELETE FROM user_product_likes WHERE user_id = %s AND product_id = %s"
+                " AND color IS NULL AND size IS NULL",
+                (user_id, product_id),
+            )
+        added = conn.execute(
+            """
+            INSERT INTO user_product_likes (product_id, user_id, color, size)
+            VALUES (%s, %s, %s, %s)
+            ON CONFLICT (user_id, product_id, (COALESCE(lower(color), '')), (COALESCE(lower(size), '')))
+            DO NOTHING
+            RETURNING like_id
+            """,
+            (product_id, user_id, color, size),
+        ).fetchone()
+        if added:
+            _append_history(conn, user_id, product_id, "liked", store_id, color, size)
+    else:
+        if has_option:
+            removed = conn.execute(
+                """
+                DELETE FROM user_product_likes
+                 WHERE user_id = %s AND product_id = %s
+                   AND ((color IS NULL AND size IS NULL)
+                     OR (COALESCE(lower(color), '') = COALESCE(lower(%s), '')
+                         AND COALESCE(lower(size), '') = COALESCE(lower(%s), '')))
+                RETURNING like_id
+                """,
+                (user_id, product_id, color, size),
+            ).fetchall()
+        else:
+            removed = conn.execute(
+                "DELETE FROM user_product_likes WHERE user_id = %s AND product_id = %s RETURNING like_id",
+                (user_id, product_id),
+            ).fetchall()
+        if removed:
+            _append_history(conn, user_id, product_id, "unliked", store_id, color, size)
 
     return get_product_for_user(conn, user_id, product_id, store_id)
 
@@ -428,14 +471,33 @@ def record_interaction(
     product_id: int,
     interaction: str,
     store_id: int | None = None,
+    color: str | None = None,
+    size: str | None = None,
 ) -> dict:
-    """Append a client-reported interaction event and return it."""
+    """Append a client-reported interaction event, in the color/size on screen, and return it."""
     if interaction not in CLIENT_INTERACTIONS:
         raise UserProductError(
             f"Interaction must be one of: {', '.join(CLIENT_INTERACTIONS)}"
         )
-    _fetch_product(conn, product_id, store_id)
-    return _append_history(conn, user_id, product_id, interaction, store_id)
+    product = _fetch_product(conn, product_id, store_id)
+    color, size = option_for(product["category"], color, size)
+    return _append_history(conn, user_id, product_id, interaction, store_id, color, size)
+
+
+# The price of a color/size at a store when it has its own, else the product's
+_OPTION_PRICE = """
+    COALESCE(
+        (SELECT min(vs.price) FROM variant_stock vs
+           JOIN product_variants v ON v.variant_id = vs.variant_id
+          WHERE v.product_id = {pid} AND vs.store_id = {store} AND vs.status = 'active'
+            AND ({color}::text IS NOT NULL OR {size}::text IS NOT NULL)
+            AND ({color}::text IS NULL OR lower(v.color) = lower({color}))
+            AND ({size}::text IS NULL OR lower(v.size) = lower({size}))),
+        (SELECT price FROM inventory WHERE product_id = {pid} AND store_id = {store})
+    )
+"""
+
+_VIEWS = "('scanned', 'viewed', 'viewed-from-search', 'viewed-from-recommendation')"
 
 
 def _append_history(
@@ -444,24 +506,25 @@ def _append_history(
     product_id: int,
     interaction: str,
     store_id: int | None = None,
+    color: str | None = None,
+    size: str | None = None,
 ) -> dict:
     """Insert a history row with a snapshot of the store and price at the time of the event.
 
     The price resolves in the same statement, so the snapshot equals what the
-    user saw: NULL when no store was selected or the store does not carry the
-    product, without a separate lookup. 
-    Both fields are nullable by design. 
+    user saw (the color/size's own price when it has one): NULL when no store
+    was selected or the store does not carry the product, without a separate
+    lookup. Both fields are nullable by design.
     """
+    price = _OPTION_PRICE.format(pid="%(pid)s", store="%(store)s", color="%(color)s", size="%(size)s")
     return conn.execute(
-        """
+        f"""
         INSERT INTO user_product_history
-            (product_id, user_id, interaction, store_id, price_at_interaction)
-        VALUES (
-            %s, %s, %s, %s,
-            (SELECT price FROM inventory WHERE product_id = %s AND store_id = %s)
-        )
+            (product_id, user_id, interaction, store_id, price_at_interaction, color, size)
+        VALUES (%(pid)s, %(uid)s, %(interaction)s, %(store)s, {price}, %(color)s::text, %(size)s::text)
         RETURNING history_id, interaction::text AS interaction, occurred_at,
-                  store_id, price_at_interaction
+                  store_id, price_at_interaction, color, size
         """,
-        (product_id, user_id, interaction, store_id, product_id, store_id),
+        {"pid": product_id, "uid": user_id, "interaction": interaction, "store": store_id,
+         "color": color, "size": size},
     ).fetchone()

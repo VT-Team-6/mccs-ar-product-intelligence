@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
   FlatList,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -446,7 +447,7 @@ export default function ReordersScreen() {
             contentContainerStyle={[
               listStyle,
               styles.edgePadding,
-              selected.size > 0 && { paddingBottom: insets.bottom + Spacing.six },
+              selected.size > 0 && { paddingBottom: insets.bottom + Spacing.six + (Platform.OS === "ios" ? 0 : Spacing.four) },
             ]}
             keyboardShouldPersistTaps="handled"
             keyboardDismissMode="on-drag"
@@ -473,7 +474,18 @@ export default function ReordersScreen() {
         )}
         {/* The checked products go to the reorder screen together */}
         {view === "product" && isManager && selected.size > 0 && (
-          <View style={[styles.bottomBar, { bottom: Math.max(insets.bottom - Spacing.four, Spacing.one) }]}>
+          <View
+            style={[
+              styles.bottomBar,
+              {
+                // iPhone: tucked into the home indicator area. Android: above the
+                // gesture bar, which would otherwise cover the bottom of the button
+                bottom:
+                  Platform.OS === "ios"
+                    ? Math.max(insets.bottom - Spacing.four, Spacing.one)
+                    : insets.bottom + Spacing.two,
+              },
+            ]}>
             <AppButton
               label={`Reorder ${selected.size} product${selected.size === 1 ? "" : "s"}`}
               onPress={openReorder}

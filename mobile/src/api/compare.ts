@@ -3,6 +3,9 @@ import type { Product } from "./products";
 
 export type CompareItem = {
   product: Product;
+  // The color it's shown in (its photo and price), or null for its main look
+  color?: string | null;
+  size?: string | null;
   review_count: number | null;
   pros: string[];
   cons: string[];
@@ -18,11 +21,15 @@ export type ComparisonData = {
 export async function getComparison(
   ids: number[],
   storeId?: number,
+  colors: (string | null)[] = [],
+  sizes: (string | null)[] = [],
 ): Promise<ComparisonData> {
   const response = await authenticatedFetch(withStore("/api/compare", storeId), {
     method: "POST",
     body: JSON.stringify({
       product_ids: ids,
+      ...(colors.some(Boolean) ? { colors } : {}),
+      ...(sizes.some(Boolean) ? { sizes } : {}),
     }),
   });
 

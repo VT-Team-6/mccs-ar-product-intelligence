@@ -99,7 +99,7 @@ def build_recommendations(
             liked_ids = [
                 row["product_id"]
                 for row in conn.execute(
-                    "SELECT product_id FROM user_product_likes WHERE user_id = %s",
+                    "SELECT DISTINCT product_id FROM user_product_likes WHERE user_id = %s",
                     (user_id,),
                 ).fetchall()
             ]

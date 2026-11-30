@@ -94,7 +94,11 @@ export default function AdvancedSearchScreen() {
   useEffect(() => {
     const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
     const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
-    const shown = Keyboard.addListener(showEvent, () => {
+    const shown = Keyboard.addListener(showEvent, (event) => {
+      // Android can report a "keyboard" that's only a thin bar (or nothing, with
+      // a hardware keyboard); only a real on-screen keyboard covers the home
+      // indicator, so the box keeps its bottom space otherwise
+      if (event.endCoordinates.height < 100) return;
       setKeyboardUp(true);
       // Before the first question, keep Chesty's prompts in view above the box
       if (asked.current === 0) setTimeout(() => scroll.current?.scrollToEnd({ animated: true }), 250);

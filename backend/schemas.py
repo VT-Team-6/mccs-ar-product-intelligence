@@ -140,18 +140,32 @@ class StoreSelection(BaseModel):
 # --- Shopper screens (likes and history) ---------------------------------
 
 
+class LikedOption(BaseModel):
+    """One liked color (shoes) or size (coffee); both null for the product as a whole."""
+
+    color: str | None = None
+    size: str | None = None
+
+
 class MyProduct(Product):
     """A product seen by a signed-in shopper, with their current like state."""
 
+    # True when any color/size of it is liked
     is_liked: bool
+    # Which colors/sizes are liked (filled on the product page; empty in lists)
+    liked_options: list[LikedOption] = []
 
 
 class LikedProduct(Product):
     """A product in the user's Likes tab, with when they liked it."""
 
+    # One row per liked color/size, so the same product can be listed twice
+    like_id: int
     liked_at: datetime
-    # The color it was liked in; image_url is then that color's first photo
+    # The color (shoes) or size (coffee) it was liked in; image_url, price and
+    # stock are then that one's
     liked_color: str | None = None
+    liked_size: str | None = None
 
 
 class LikedProductPage(BaseModel):
@@ -171,6 +185,9 @@ class HistoryItem(BaseModel):
     store_id: int | None
     store_name: str | None
     price_at_interaction: float | None
+    # The color it was viewed in; the product's photo and price are that color's
+    color: str | None = None
+    size: str | None = None
     product: MyProduct
 
 
@@ -186,6 +203,9 @@ ClientInteraction = Literal["scanned", "viewed", "viewed-from-search", "viewed-f
 class InteractionCreate(BaseModel):
     product_id: int
     interaction: ClientInteraction
+    # The color/size on screen, e.g. "Black" for the Black Air Force 1, "24 oz" for coffee
+    color: str | None = Field(default=None, max_length=40)
+    size: str | None = Field(default=None, max_length=20)
 
 
 

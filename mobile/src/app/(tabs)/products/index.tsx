@@ -1,5 +1,6 @@
 import { useAuth } from '@/auth/AuthContext';
 import { SignInRequired } from '@/components/authentication/SignInRequired';
+import { CompareStrip, PICKED_OUTLINE, useComparePicker } from '@/compare/compare-strip';
 
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -7,6 +8,7 @@ import {
   ActivityIndicator,
   FlatList,
   Pressable,
+  ScrollView,
   StyleSheet,
   TextInput,
 } from 'react-native';
@@ -76,19 +78,24 @@ function LikesContent() {
 
   // A page for an older request is stale: keep showing it while the new one loads
   const items = page?.items ?? [];
+  // Picking liked products to compare (same strip as History). Cards are
+  // picked by like, since one shoe can be liked in two colors, and each is
+  // compared in its liked color/size (its photo and price).
+  const picker = useComparePicker((likeId) => {
+    const item = items.find((liked) => liked.like_id === likeId);
+    return item
+      ? { productId: item.product_id, category: item.category, color: item.liked_color, size: item.liked_size }
+      : undefined;
+  });
   const nextCursor = page?.nextCursor ?? null;
   const error = page?.key === requestKey ? page?.error ?? null : null;
   const loading = page?.key !== requestKey;
 
-  // Reloads when the tab comes back into view, so a like made on the product
-  // page shows up here.
-  const firstFocus = useRef(true);
+  // Reloads every time the tab comes into view, so a like made on the product
+  // page shows up here. (The first view counts too: this screen can be set up
+  // before it's shown, so its first load may already be out of date.)
   useFocusEffect(
     useCallback(() => {
-      if (firstFocus.current) {
-        firstFocus.current = false;
-        return;
-      }
       setReloadKey((key) => key + 1);
     }, []),
   );
@@ -173,7 +180,7 @@ function LikesContent() {
       current
         ? {
             ...current,
-            items: current.items.filter((item) => item.product_id !== product.product_id),
+            items: current.items.filter((item) => item.like_id !== product.like_id),
           }
         : current,
     );
@@ -182,7 +189,8 @@ function LikesContent() {
     undoTimer.current = setTimeout(() => setUndoItem(null), 6000);
 
     try {
-      await unlikeProduct(product.product_id, store?.store_id);
+      // Only this color/size; a like of the product as a whole removes it all
+      await unlikeProduct(product.product_id, store?.store_id, product.liked_color, product.liked_size);
     } catch (problem) {
       setUndoItem(null);
       setPage((current) =>
@@ -204,7 +212,7 @@ function LikesContent() {
       current ? { ...current, items: [item, ...current.items] } : current,
     );
     try {
-      await likeProduct(item.product_id, store?.store_id);
+      await likeProduct(item.product_id, store?.store_id, item.liked_color, item.liked_size);
     } catch (problem) {
       setPage((current) =>
         current
@@ -213,17 +221,6 @@ function LikesContent() {
       );
       setReloadKey((key) => key + 1);
     }
-  };
-
-  // Counts the number of saved products, and adds a "+" if there are more to load.
-  // If empty, shows a loading message if we're still waiting for the first page.
-  const countLabel = () => {
-    if (loading && items.length === 0) return 'Loading your saved products';
-    if (items.length === 0) return '';
-    const saved = `${items.length}${nextCursor ? '+' : ''} saved ${
-      items.length === 1 ? 'product' : 'products'
-    }`;
-    return saved;
   };
 
   return (
@@ -243,16 +240,16 @@ function LikesContent() {
           ]}
         />
 
-        {/* The count sits under the search bar, so no empty line sits above it */}
-        {countLabel() !== '' && (
-          <ThemedText type="small" themeColor="textSecondary">
-            {countLabel()}
-          </ThemedText>
-        )}
-
         {/* Creates sort options. Price sorting needs a store (the backend
             answers 400 without one), so the chip is only offered with one. */}
-        <ThemedView style={styles.sorts}>
+        {/* One row that scrolls sideways, so every sort fits on one line */}
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          // flexGrow 0: on Android a sideways list otherwise stretches to fill
+          // the screen's height, pushing the products far down
+          style={[styles.edgeToEdge, styles.sortRow]}
+          contentContainerStyle={styles.sorts}>
           {SORTS.filter((option) => option.value !== 'price' || store !== null).map(
             (option) => (
               <Pressable
@@ -279,7 +276,10 @@ function LikesContent() {
               </Pressable>
             ),
           )}
-        </ThemedView>
+        </ScrollView>
+
+        {/* Comparing needs at least 2 liked products */}
+        {(items.length >= 2 || picker.selecting) && <CompareStrip picker={picker} />}
 
         {/* Shows the error message for the current request, not a stale one */}
         {error && (
@@ -297,7 +297,7 @@ function LikesContent() {
 
         <FlatList
           data={items}
-          keyExtractor={(product) => String(product.product_id)}
+          keyExtractor={(product) => String(product.like_id)}
           // Full width, so the scroll bar sits at the screen's edge
           style={styles.edgeToEdge}
           contentContainerStyle={[
@@ -310,17 +310,26 @@ function LikesContent() {
               product={item}
               isLiked
               onToggleLike={() => removeLike(item)}
-              meta={[`Liked ${formatLikedDate(item.liked_at)}`, item.liked_color && `Color: ${item.liked_color}`]
-                .filter(Boolean)
-                .join(' · ')}
+              meta={
+                item.liked_color ? `Color: ${item.liked_color}` : item.liked_size ? `Size: ${item.liked_size}` : null
+              }
+              // The price goes under the text, so the name and details get the full width
+              priceBelow
+              singleLines
+              // A blue outline marks the products picked for comparing
+              style={picker.selectedIds.includes(item.like_id) ? PICKED_OUTLINE : undefined}
+              // While picking, a tap picks the product instead of opening it
               onPress={() =>
-                router.push({
+                picker.selecting
+                  ? picker.toggle(item.like_id)
+                  : router.push({
                   pathname: '/product/[id]',
-                  // Opens on the color it was liked in
+                  // Opens on the color/size it was liked in
                   params: {
                     id: String(item.product_id),
                     from: '/products',
                     ...(item.liked_color ? { color: item.liked_color } : {}),
+                    ...(item.liked_size ? { size: item.liked_size } : {}),
                   },
                 })
               }
@@ -405,18 +414,6 @@ function EmptyLikes({
   );
 }
 
-// "Oct 18", with the year too when the like is from an earlier year
-function formatLikedDate(value: string): string {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return '';
-  const sameYear = date.getFullYear() === new Date().getFullYear();
-  return date.toLocaleDateString(undefined, {
-    month: 'short',
-    day: 'numeric',
-    ...(sameYear ? {} : { year: 'numeric' }),
-  });
-}
-
 function errorMessage(problem: unknown): string {
   if (problem instanceof TypeError) {
     return 'Could not reach the backend. Is it running?';
@@ -448,13 +445,19 @@ const styles = StyleSheet.create({
     borderRadius: Radius.medium,
     borderWidth: 1,
   },
+  // Its own height only: not stretched (flexGrow) and not squeezed
+  // (flexShrink, which on Android cut off the bottom of the chips' text)
+  sortRow: {
+    flexGrow: 0,
+    flexShrink: 0,
+  },
   sorts: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
     gap: Spacing.two,
+    paddingHorizontal: Spacing.four,
   },
   chip: {
-    paddingVertical: Spacing.one + Spacing.half,
+    paddingVertical: Spacing.one,
     paddingHorizontal: Spacing.three,
     borderRadius: Radius.pill,
     borderWidth: 1,

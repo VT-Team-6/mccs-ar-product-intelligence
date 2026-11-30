@@ -3,7 +3,14 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { getMyProduct, likeProduct, recordInteraction, unlikeProduct, type MyProduct } from '@/api/me';
+import {
+  getMyProduct,
+  likeProduct,
+  recordInteraction,
+  unlikeProduct,
+  type LikedOption,
+  type MyProduct,
+} from '@/api/me';
 import {
   fitLabel,
   getShopperProduct,
@@ -28,6 +35,7 @@ import { useSignInPrompt } from '@/auth/use-sign-in-prompt';
 import { ProductImageGallery } from '@/components/product-image-gallery';
 import { RecommendationPanel } from '@/components/recommendation-panel';
 import { ThemedText } from '@/components/themed-text';
+import { HeartIcon } from '@/components/ui/heart-icon';
 import { ThemedView } from '@/components/themed-view';
 import { ScreenHeader } from '@/components/ui/screen-header';
 import { SectionLabel } from '@/components/ui/section-label';
@@ -72,8 +80,10 @@ export default function ShopperProductScreen() {
   const [size, setSize] = useState<string | null>(null);
   // True while a like request is running, so the heart cannot be double-tapped
   const [savingLike, setSavingLike] = useState(false);
-  // Stops one visit from being recorded more than once
-  const recorded = useRef(false);
+  // The colors/sizes have loaded (or failed), so the view is recorded in the right color
+  const [variantsReady, setVariantsReady] = useState(false);
+  // The color/size last added to History on this visit
+  const recordedOption = useRef<string | null>(null);
   // True once "Continue to analysis, recommendations & reviews" is pressed
   const [showMore, setShowMore] = useState(false);
   const scrollRef = useRef<ScrollView>(null);
@@ -134,6 +144,7 @@ export default function ShopperProductScreen() {
       .then((loaded) => {
         if (cancelled) return;
         setVariants(loaded);
+        setVariantsReady(true);
         const colors = variantColors(loaded);
         const sizes = variantSizes(loaded);
         // Keep the shopper's pick across a store change; otherwise start on the
@@ -157,29 +168,60 @@ export default function ShopperProductScreen() {
         );
       })
       .catch(() => {
-        if (!cancelled) setVariants([]);
+        if (!cancelled) {
+          setVariants([]);
+          setVariantsReady(true);
+        }
       });
     return () => {
       cancelled = true;
     };
   }, [id, store?.store_id]);
 
-  // Records that this product was opened in user history.
+  // The option that makes it a different look and price: the color of a shoe,
+  // the size of coffee (a shoe size is the same shoe). Likes and History keep it.
+  const photoOption = product?.category ? PHOTO_OPTION[product.category] : null;
+  const optionColor = photoOption === 'color' ? color : null;
+  const optionSize = photoOption === 'size' ? size : null;
+  const optionKey = `${optionColor ?? ''}|${optionSize ?? ''}`;
+
+  // Adds this product to History in the color/size on screen: once when it
+  // opens, then again each time another color/size is picked, so viewing
+  // White then Black lists both. Nothing earlier is ever replaced.
   useEffect(() => {
     const productId = Number(id);
-    if (!user || recorded.current || !Number.isInteger(productId)) return;
-    recorded.current = true;
+    // Waits for the colors so History gets the color on screen (e.g. Black)
+    if (!user || !product || !variantsReady || !Number.isInteger(productId)) return;
+    if (recordedOption.current === optionKey) return;
+    const firstView = recordedOption.current === null;
+    recordedOption.current = optionKey;
     const fromSearch = (from ?? '').startsWith('/search') || (from ?? '').startsWith('/find');
-    // Opens from recommendation cards teach "Recommended for You" what people pick
-    const interaction =
-      via === 'recommendation'
+    // Opens from recommendation cards teach "Recommended for You" what people
+    // pick, so only the first view counts as from search or a recommendation
+    const interaction = !firstView
+      ? 'viewed'
+      : via === 'recommendation'
         ? 'viewed-from-recommendation'
         : fromSearch
           ? 'viewed-from-search'
           : 'viewed';
     // Fire and forget: history must never block showing the product
-    recordInteraction(productId, interaction, store?.store_id).catch(() => undefined);
-  }, [id, from, via, store?.store_id, user]);
+    recordInteraction(productId, interaction, store?.store_id, optionColor, optionSize).catch(() => undefined);
+    // optionKey stands for optionColor and optionSize; a store change isn't a new view
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id, user, variantsReady, !!product, optionKey]);
+
+  // Each color (shoes) or size (coffee) is its own like, so the heart shows
+  // whether the one on screen is liked. A like of the product as a whole
+  // (saved from a list) counts for every color.
+  const sameText = (a: string | null, b: string | null) => (a ?? '').toLowerCase() === (b ?? '').toLowerCase();
+  const isThisOption = (o: LikedOption) =>
+    (!o.color && !o.size) || (sameText(o.color, optionColor) && sameText(o.size, optionSize));
+  const likedHere = product
+    ? product.liked_options
+      ? product.liked_options.some(isThisOption)
+      : product.is_liked
+    : false;
 
   // Back goes to the previous page, else the "from" page, else Home (BackButton)
 
@@ -191,18 +233,25 @@ export default function ShopperProductScreen() {
       await promptSignIn('Sign in to save products to your likes.');
       return;
     }
-    const liked = !product.is_liked;
-    setProduct({ ...product, is_liked: liked });
+    const liked = !likedHere;
+    const before = product;
+    // Shown right away; the reply then says exactly which colors/sizes are liked
+    const others = (product.liked_options ?? []).filter((o) => !isThisOption(o));
+    const options = liked ? [...others, { color: optionColor, size: optionSize }] : others;
+    setProduct({ ...product, liked_options: options, is_liked: options.length > 0 });
     setSavingLike(true);
     setError(null);
     try {
-      if (liked) {
-        await likeProduct(product.product_id, store?.store_id, color);
-      } else {
-        await unlikeProduct(product.product_id, store?.store_id);
-      }
+      const updated = liked
+        ? await likeProduct(product.product_id, store?.store_id, optionColor, optionSize)
+        : await unlikeProduct(product.product_id, store?.store_id, optionColor, optionSize);
+      setProduct((current) =>
+        current ? { ...current, is_liked: updated.is_liked, liked_options: updated.liked_options } : current,
+      );
     } catch (problem) {
-      setProduct((current) => (current ? { ...current, is_liked: !liked } : current));
+      setProduct((current) =>
+        current ? { ...current, is_liked: before.is_liked, liked_options: before.liked_options } : current,
+      );
       setError(likeErrorMessage(problem));
     } finally {
       setSavingLike(false);
@@ -226,7 +275,7 @@ export default function ShopperProductScreen() {
   // other options are left out, so a 24 oz bag never shows the 12 oz package.
   const galleryImages = useMemo(() => {
     if (!product) return [];
-    const option = product.category ? PHOTO_OPTION[product.category] : null;
+    const option = photoOption;
     const picked = option === 'color' ? color : option === 'size' ? size : null;
     const own = extraImages.filter(
       (image) => option && picked && (image[option] ?? '').toLowerCase() === picked.toLowerCase(),
@@ -236,7 +285,7 @@ export default function ShopperProductScreen() {
     return [...lead, ...shared]
       .map((image) => productImageUrl(image))
       .filter((url): url is string => !!url);
-  }, [product, extraImages, imageUrl, color, size]);
+  }, [product, extraImages, imageUrl, color, size, photoOption]);
 
   // The store has this product on record but no longer sells it. Shown as its
   // own state so a scan never implies a price or availability that isn't there.
@@ -314,23 +363,21 @@ export default function ShopperProductScreen() {
               disabled={savingLike}
               accessibilityRole="button"
               accessibilityLabel={
-                product.is_liked
+                likedHere
                   ? `Remove ${product.name} from Likes`
                   : `Save ${product.name} to Likes`
               }
-              accessibilityState={{ selected: product.is_liked, busy: savingLike }}
+              accessibilityState={{ selected: likedHere, busy: savingLike }}
               style={({ pressed }) => pressed && styles.pressed}>
               <ThemedView
                 type="card"
                 style={[
                   styles.likeButton,
-                  { borderColor: product.is_liked ? Brand.red : theme.border },
+                  { borderColor: likedHere ? Brand.red : theme.border },
                 ]}>
-                <ThemedText type="subtitle" themeColor={product.is_liked ? "danger" : undefined} style={styles.heart}>
-                  {product.is_liked ? '♥' : '♡'}
-                </ThemedText>
+                <HeartIcon filled={likedHere} size={24} />
                 <ThemedText type="smallBold">
-                  {product.is_liked ? 'Saved to Likes' : 'Save to Likes'}
+                  {likedHere ? 'Saved to Likes' : 'Save to Likes'}
                 </ThemedText>
               </ThemedView>
             </Pressable>

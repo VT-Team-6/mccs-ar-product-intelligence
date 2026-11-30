@@ -702,12 +702,13 @@ def test_a_like_remembers_its_color_and_shows_that_colors_photo(client, db):
     ).fetchone()["image_url"]
     assert liked["image_url"] == first_black
 
-    # Liked again in another color: the color switches, still one like
+    # Liked in another color too: each color is its own like
     client.put(f"/api/me/liked-products/{shoe}?color=White")
     rows = db.execute(
-        "SELECT color FROM user_product_likes WHERE user_id = %s AND product_id = %s", (user["user_id"], shoe)
+        "SELECT color FROM user_product_likes WHERE user_id = %s AND product_id = %s ORDER BY like_id",
+        (user["user_id"], shoe),
     ).fetchall()
-    assert [r["color"] for r in rows] == ["White"]
+    assert [r["color"] for r in rows] == ["Black", "White"]
 
 
 def test_the_shopping_list_keeps_each_color_and_size_with_a_quantity(client, db):
@@ -885,3 +886,153 @@ def test_a_discontinued_color_is_not_recommended(client, db):
     _, cards = _recommend(client, "black nike sneakers")
 
     assert all(not (c["product"]["product_id"] == shoe and c["color"] == "Black") for c in cards)
+
+
+def _black_af1(db, price):
+    """The Air Force 1 with its Black sizes at store 1 priced on their own."""
+    shoe = db.execute("SELECT product_id, category FROM products WHERE name = 'Nike Air Force 1 Low'").fetchone()
+    db.execute(
+        """UPDATE variant_stock vs SET price = %s, quantity = 3, status = 'active'
+             FROM product_variants v
+            WHERE v.variant_id = vs.variant_id AND v.product_id = %s AND v.color = 'Black' AND vs.store_id = 1""",
+        (price, shoe["product_id"]),
+    )
+    first_black = db.execute(
+        "SELECT image_url FROM product_images WHERE product_id = %s AND color = 'Black' ORDER BY image_id LIMIT 1",
+        (shoe["product_id"],),
+    ).fetchone()["image_url"]
+    return shoe, first_black
+
+
+def test_compare_shows_the_picked_color_with_its_photo_and_price(client, db):
+    _sign_in(client, db)
+    shoe, first_black = _black_af1(db, 133.0)
+    other = db.execute(
+        "SELECT product_id FROM products WHERE category = %s AND product_id <> %s ORDER BY product_id LIMIT 1",
+        (shoe["category"], shoe["product_id"]),
+    ).fetchone()["product_id"]
+
+    body = {"product_ids": [shoe["product_id"], other], "colors": ["Black", None]}
+    items = client.post("/api/compare?store_id=1", json=body).json()["items"]
+    af1 = next(i for i in items if i["product"]["product_id"] == shoe["product_id"])
+    assert af1["color"] == "Black"
+    assert af1["product"]["image_url"] == first_black
+    assert af1["product"]["store_inventory"]["price"] == 133.0
+
+    # Without a color it's the main photo again
+    plain = client.post("/api/compare?store_id=1", json={"product_ids": [shoe["product_id"], other]}).json()["items"]
+    assert next(i for i in plain if i["product"]["product_id"] == shoe["product_id"])["color"] is None
+
+
+def test_history_lists_each_color_once_with_its_own_like(client, db):
+    _sign_in(client, db, role="user", token="history-colors")
+    shoe, first_black = _black_af1(db, 131.0)
+    pid = shoe["product_id"]
+
+    def view(color):
+        return client.post("/api/me/product-interactions?store_id=1", json={
+            "product_id": pid, "interaction": "viewed", "color": color,
+        }).json()
+
+    # White, Black, White again: White moves to the top, Black stays, no repeats
+    assert view("White")["color"] == "White"
+    assert view("Black")["price_at_interaction"] == 131.0
+    view("White")
+    client.put(f"/api/me/liked-products/{pid}?color=Black&store_id=1")
+
+    mine = [i for i in client.get("/api/me/product-history?store_id=1").json()["items"]
+            if i["product"]["product_id"] == pid]
+    assert [i["color"] for i in mine] == ["White", "Black"]
+    assert mine[1]["product"]["image_url"] == first_black
+    # The heart is for that color: Black is liked, White isn't
+    assert [i["product"]["is_liked"] for i in mine] == [False, True]
+
+
+def _likes(client, store_id=1, sort="recent"):
+    return client.get(f"/api/me/liked-products?store_id={store_id}&sort={sort}").json()["items"]
+
+
+def test_each_color_is_its_own_like_with_its_own_photo_and_price(client, db):
+    _sign_in(client, db, role="user", token="two-colors")
+    shoe, first_black = _black_af1(db, 137.0)
+    pid = shoe["product_id"]
+
+    client.put(f"/api/me/liked-products/{pid}?color=White&store_id=1")
+    client.put(f"/api/me/liked-products/{pid}?color=Black&store_id=1")
+    # Liking the same color again, in other letters, adds nothing
+    client.put(f"/api/me/liked-products/{pid}?color=black&store_id=1")
+    # A shoe size doesn't make a separate like
+    client.put(f"/api/me/liked-products/{pid}?color=Black&size=10&store_id=1")
+
+    mine = [i for i in _likes(client) if i["product_id"] == pid]
+    assert [(i["liked_color"], i["liked_size"]) for i in mine] == [("Black", None), ("White", None)]
+    black = mine[0]
+    assert black["image_url"] == first_black
+    assert black["store_inventory"]["price"] == 137.0
+    assert mine[1]["store_inventory"]["price"] != 137.0
+    assert len({i["like_id"] for i in mine}) == 2
+    # Sorting by price uses each color's own price
+    by_price = [i["liked_color"] for i in _likes(client, sort="price") if i["product_id"] == pid]
+    assert by_price == ["White", "Black"]
+
+    # The product page says which colors are liked
+    product = client.get(f"/api/me/products/{pid}?store_id=1").json()
+    assert product["is_liked"] is True
+    assert {o["color"] for o in product["liked_options"]} == {"Black", "White"}
+
+    # Unliking Black keeps White
+    after = client.delete(f"/api/me/liked-products/{pid}?color=Black&store_id=1").json()
+    assert [o["color"] for o in after["liked_options"]] == ["White"]
+    # Unliking with no color removes every like of it
+    after = client.delete(f"/api/me/liked-products/{pid}?store_id=1").json()
+    assert after["is_liked"] is False and after["liked_options"] == []
+
+
+def test_coffee_is_liked_per_size_and_a_whole_product_like_becomes_the_size(client, db):
+    _sign_in(client, db, role="user", token="coffee-sizes")
+    coffee = db.execute(
+        "SELECT product_id FROM products WHERE name = 'Folgers Classic Roast Ground Coffee'"
+    ).fetchone()["product_id"]
+
+    # Liked from a list without a size, then on the product page in a size
+    client.put(f"/api/me/liked-products/{coffee}?store_id=1")
+    client.put(f"/api/me/liked-products/{coffee}?size=25.9 oz&color=Red&store_id=1")
+    client.put(f"/api/me/liked-products/{coffee}?size=40.3 oz&store_id=1")
+
+    mine = [i for i in _likes(client) if i["product_id"] == coffee]
+    # The whole-product like became the 25.9 oz one; a color means nothing for coffee
+    assert sorted((i["liked_color"], i["liked_size"]) for i in mine) == [(None, "25.9 oz"), (None, "40.3 oz")]
+    prices = {i["liked_size"]: i["store_inventory"]["price"] for i in mine}
+    assert prices["40.3 oz"] > prices["25.9 oz"]
+
+
+def test_compare_allows_the_same_shoe_in_two_colors(client, db):
+    _sign_in(client, db)
+    shoe, first_black = _black_af1(db, 139.0)
+    pid = shoe["product_id"]
+
+    response = client.post("/api/compare?store_id=1", json={"product_ids": [pid, pid], "colors": ["White", "Black"]})
+    assert response.status_code == 200
+    items = response.json()["items"]
+    assert [i["color"] for i in items] == ["White", "Black"]
+    assert items[1]["product"]["image_url"] == first_black
+    assert items[1]["product"]["store_inventory"]["price"] == 139.0
+    assert items[0]["product"]["store_inventory"]["price"] != 139.0
+
+    # The same color twice is still a repeat
+    same = client.post("/api/compare?store_id=1", json={"product_ids": [pid, pid], "colors": ["Black", "black"]})
+    assert same.status_code == 422
+
+
+def test_history_remembers_the_coffee_size_viewed(client, db):
+    _sign_in(client, db, role="user", token="coffee-history")
+    coffee = db.execute(
+        "SELECT product_id FROM products WHERE name = 'Folgers Classic Roast Ground Coffee'"
+    ).fetchone()["product_id"]
+    view = client.post("/api/me/product-interactions?store_id=1", json={
+        "product_id": coffee, "interaction": "viewed", "size": "25.9 oz", "color": "Red",
+    }).json()
+    # A color means nothing for coffee
+    assert (view["color"], view["size"]) == (None, "25.9 oz")
+    item = next(i for i in client.get("/api/me/product-history?store_id=1").json()["items"] if i["product"]["product_id"] == coffee)
+    assert item["size"] == "25.9 oz"

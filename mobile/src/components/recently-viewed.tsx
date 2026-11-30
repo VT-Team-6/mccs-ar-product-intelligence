@@ -2,7 +2,7 @@ import { useFocusEffect, useRouter, type Href } from "expo-router";
 import { useCallback, useState } from "react";
 import { Image, Pressable, ScrollView, StyleSheet, View } from "react-native";
 
-import { listProductHistory, type MyProduct } from "@/api/me";
+import { listProductHistory, type HistoryItem } from "@/api/me";
 import { productImageUrl } from "@/api/products";
 import { useAuth } from "@/auth/AuthContext";
 import { ThemedText } from "@/components/themed-text";
@@ -26,7 +26,7 @@ export function RecentlyViewed({
   const router = useRouter();
   const theme = useTheme();
   const { profile } = useAuth();
-  const [viewed, setViewed] = useState<MyProduct[]>([]);
+  const [viewed, setViewed] = useState<HistoryItem[]>([]);
 
   // Refreshes each time the screen shows, so a product just opened comes first
   useFocusEffect(
@@ -39,16 +39,9 @@ export function RecentlyViewed({
       listProductHistory({ limit: 40 })
         .then((page) => {
           if (cancelled) return;
-          // History repeats a product each time it's opened; show each once
-          const seen = new Set<number>();
-          const products: MyProduct[] = [];
-          for (const item of page.items) {
-            if (seen.has(item.product.product_id)) continue;
-            seen.add(item.product.product_id);
-            products.push(item.product);
-            if (products.length === limit) break;
-          }
-          setViewed(products);
+          // History lists each product once per color/size (the White and the
+          // Black Air Force 1), each with that one's photo
+          setViewed(page.items.slice(0, limit));
         })
         .catch(() => undefined);
       return () => {
@@ -74,13 +67,19 @@ export function RecentlyViewed({
         style={styles.edgeToEdge}
         contentContainerStyle={styles.row}
       >
-        {viewed.map((product) => {
+        {viewed.map((item) => {
+          const product = item.product;
           const image = productImageUrl(product);
+          // Opens on the color/size shown (the Black ones, not the White)
+          const option = [
+            item.color ? `&color=${encodeURIComponent(item.color)}` : "",
+            item.size ? `&size=${encodeURIComponent(item.size)}` : "",
+          ].join("");
           return (
             <Pressable
-              key={product.product_id}
+              key={item.history_id}
               onPress={() =>
-                router.push(`/product/${product.product_id}?from=${encodeURIComponent(from)}` as Href)
+                router.push(`/product/${product.product_id}?from=${encodeURIComponent(from)}${option}` as Href)
               }
               accessibilityRole="button"
               accessibilityLabel={product.name}

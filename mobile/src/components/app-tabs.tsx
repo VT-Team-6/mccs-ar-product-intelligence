@@ -1,5 +1,5 @@
 import { NativeTabs } from 'expo-router/unstable-native-tabs';
-import { useColorScheme } from 'react-native';
+import { Platform, useColorScheme } from 'react-native';
 
 import { useAuth } from '@/auth/AuthContext';
 import { useNotifications } from '@/components/notification-banner';
@@ -25,13 +25,19 @@ export default function AppTabs() {
     <NativeTabs
       backgroundColor={colors.background}
       indicatorColor={colors.backgroundElement}
+      // Android hides unselected tabs' names by default; always show them (iPhone already does)
+      labelVisibilityMode="labeled"
+      // Android: the selected tab's icon turns blue, like the iPhone tab bar
+      iconColor={
+        Platform.OS === 'android'
+          ? { default: colors.textSecondary, selected: scheme === 'dark' ? '#0A84FF' : '#007AFF' }
+          : undefined
+      }
       labelStyle={{ selected: { color: colors.text } }}>
       <NativeTabs.Trigger name="index">
         <NativeTabs.Trigger.Label>Home</NativeTabs.Trigger.Label>
-        <NativeTabs.Trigger.Icon
-          src={require('@/assets/images/tabIcons/home.png')}
-          renderingMode="template"
-        />
+        {/* The same house as iPhone; on Android it's gray, and blue when selected */}
+        <NativeTabs.Trigger.Icon src={require('@/assets/images/tabIcons/home.png')} renderingMode="template" />
       </NativeTabs.Trigger>
 
       <NativeTabs.Trigger name="products">

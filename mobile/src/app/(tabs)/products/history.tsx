@@ -1,7 +1,7 @@
 import { useAuth } from '@/auth/AuthContext';
 import { SignInRequired } from '@/components/authentication/SignInRequired';
 
-import { useFocusEffect, useRouter, type Href } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -15,7 +15,7 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import { likeProduct, listProductHistory, unlikeProduct, type HistoryItem } from '@/api/me';
 import { ProductCard } from '@/components/product-card';
-import { MAX_COMPARE, compareHref, selectionProblem } from '@/compare/selection';
+import { CompareStrip, PICKED_OUTLINE, useComparePicker } from '@/compare/compare-strip';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { SectionLabel } from '@/components/ui/section-label';
@@ -29,7 +29,6 @@ const PAGE_SIZE = 20;
 // A navy left edge on cards picked for comparing. Passed as a plain object
 // rather than a StyleSheet style, because on web the card's own border color
 // would otherwise win over it.
-const SELECTED_EDGE = { borderLeftWidth: 5, borderLeftColor: Brand.navy };
 
 // How each recorded interaction reads in the feed.
 const EVENT_LABELS: Record<string, string> = {
@@ -76,10 +75,6 @@ function HistoryContent() {
   const requestKey = `${query}\u0000${reloadKey}\u0000${store?.store_id ?? ''}`;
   const [page, setPage] = useState<LoadedHistory | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
-
-  // Track products selected for comparison
-  const [selectedIds, setSelectedIds] = useState<number[]>([]);
-  const [selectionMessage, setSelectionMessage] = useState<string | null>(null);
 
   const items = page?.items ?? [];
   const nextCursor = page?.nextCursor ?? null;
@@ -144,58 +139,51 @@ function HistoryContent() {
     }
   };
 
-  // Only products in the same category can be compared (not coffee with shoes)
-  const pickedCategories = new Set(
-    items
-      .filter((item) => selectedIds.includes(item.product.product_id) && item.product.category)
-      .map((item) => item.product.category),
-  );
-  const mixedCategories = pickedCategories.size > 1;
+  // Picking products to compare (shared with Likes)
+  // Cards are picked by entry, since White and Black of one shoe are two
+  // cards, and each is compared in its color/size (its photo and price)
+  const picker = useComparePicker((historyId) => {
+    const item = items.find((entry) => entry.history_id === historyId);
+    return item
+      ? { productId: item.product.product_id, category: item.product.category, color: item.color, size: item.size }
+      : undefined;
+  });
+  const { selecting, selectedIds } = picker;
 
-  // Select or deselect a product
-  const toggleCompare = (productId: number) => {
-    if (selectedIds.includes(productId)) {
-      setSelectedIds((current) =>
-        current.filter((id) => id !== productId),
-      );
-      setSelectionMessage(null);
-    } else if (selectedIds.length >= MAX_COMPARE) {
-      setSelectionMessage(
-        `You can compare up to ${MAX_COMPARE} products at a time.`,
-      );
-    } else {
-      setSelectedIds((current) => [...current, productId]);
-      setSelectionMessage(null);
-    }
-  };
+  // Opens the product on the color/size that was viewed
+  const openProduct = (item: HistoryItem) =>
+    router.push({
+      pathname: '/product/[id]',
+      params: {
+        id: String(item.product.product_id),
+        from: '/products/history',
+        ...(item.color ? { color: item.color } : {}),
+        ...(item.size ? { size: item.size } : {}),
+      },
+    });
 
-  // Determine whether comparison is allowed
-  const compareProblem = mixedCategories
-    ? 'These products are not in the same category, so they can’t be compared.'
-    : selectionProblem(selectedIds.length);
-
-  // The heart shows the product's current state, not its state at event time,
-  // so changing it updates every row for that product.
+  // The heart is for the color/size shown (like the Likes tab): it likes or
+  // unlikes just that one. It shows the current state, not the one at the time.
   const toggleLike = async (item: HistoryItem) => {
     const productId = item.product.product_id;
     const wasLiked = item.product.is_liked;
     setPage((current) =>
       current
-        ? { ...current, items: setProductLiked(current.items, productId, !wasLiked) }
+        ? { ...current, items: setProductLiked(current.items, item, !wasLiked) }
         : current,
     );
     try {
       if (wasLiked) {
-        await unlikeProduct(productId, store?.store_id);
+        await unlikeProduct(productId, store?.store_id, item.color, item.size);
       } else {
-        await likeProduct(productId, store?.store_id);
+        await likeProduct(productId, store?.store_id, item.color, item.size);
       }
     } catch (problem) {
       setPage((current) =>
         current
           ? {
               ...current,
-              items: setProductLiked(current.items, productId, wasLiked),
+              items: setProductLiked(current.items, item, wasLiked),
               error: errorMessage(problem),
             }
           : current,
@@ -226,68 +214,8 @@ function HistoryContent() {
           </ThemedText>
         )}
 
-        {/* Navy strip, like the Home header, so comparing stands out */}
-        <View style={styles.compareToolbar}>
-          <View style={styles.compareToolbarRow}>
-            <View style={styles.compareToolbarText}>
-              <ThemedText type="smallBold" style={styles.onNavy}>
-                Compare products
-              </ThemedText>
-
-              <ThemedText type="small" style={styles.onNavyMuted}>
-                {selectedIds.length} of {MAX_COMPARE} selected · Choose at least 2
-              </ThemedText>
-            </View>
-
-            {selectedIds.length > 0 && (
-              <Pressable
-                onPress={() => {
-                  setSelectedIds([]);
-                  setSelectionMessage(null);
-                }}
-                accessibilityRole="button"
-                accessibilityLabel="Clear comparison selection"
-              >
-                <ThemedText type="linkPrimary" style={styles.onNavyLink}>
-                  Clear
-                </ThemedText>
-              </Pressable>
-            )}
-
-            <Pressable
-              disabled={compareProblem !== null}
-              accessibilityRole="button"
-              accessibilityState={{
-                disabled: compareProblem !== null,
-              }}
-              onPress={() =>
-                router.push(compareHref(selectedIds) as Href)
-              }
-              style={[
-                styles.compareButton,
-                compareProblem !== null &&
-                  styles.compareButtonDisabled,
-              ]}
-            >
-              <ThemedText style={styles.compareButtonText}>
-                Compare
-              </ThemedText>
-            </Pressable>
-          </View>
-
-          {/* Mixed categories (e.g. coffee and shoes) can't be compared */}
-          {mixedCategories && (
-            <ThemedText type="small" style={styles.onNavyWarning}>
-              {compareProblem}
-            </ThemedText>
-          )}
-        </View>
-
-        {selectionMessage && (
-          <ThemedText type="small" themeColor="textSecondary">
-            {selectionMessage}
-          </ThemedText>
-        )}
+        {/* Navy strip: Compare starts picking, then opens the comparison */}
+        <CompareStrip picker={picker} />
 
         {error && (
           <ThemedView style={styles.message}>
@@ -318,53 +246,31 @@ function HistoryContent() {
           )}
           
           renderItem={({ item }) => {
-            const productId = item.product.product_id;
-            const selected = selectedIds.includes(productId);
+            const selected = selectedIds.includes(item.history_id);
 
             return (
               <View style={styles.historyEntry}>
-                <Pressable
-                  onPress={() => toggleCompare(productId)}
-                  accessibilityRole="checkbox"
-                  accessibilityState={{ checked: selected }}
-                  accessibilityLabel={`${
-                    selected ? 'Deselect' : 'Select'
-                  } ${item.product.name} for comparison`}
-                  style={styles.selectionButton}
-                >
-                  <View
-                    style={[
-                      styles.checkbox,
-                      selected && styles.checkboxSelected,
-                    ]}
-                  >
-                    {selected && (
-                      <ThemedText style={styles.checkmark}>✓</ThemedText>
-                    )}
-                  </View>
-                </Pressable>
-
                 <View style={styles.productCardWrapper}>
                   <ProductCard
                     product={item.product}
                     isLiked={item.product.is_liked}
                     onToggleLike={() => toggleLike(item)}
                     showDetails={false}
-                    // A navy edge marks the products picked for comparing
-                    style={selected ? SELECTED_EDGE : undefined}
+                    // Same layout as Likes: price under the text, one-line store price
+                    priceBelow
+                    singleLines
+                    // A blue outline marks the products picked for comparing
+                    style={selected ? PICKED_OUTLINE : undefined}
                     event={`${EVENT_LABELS[item.interaction] ?? item.interaction} · ${formatTime(
                       item.occurred_at,
                     )}`}
                     // No store or past-price line: it made rows very tall, and a
                     // product can be viewed from home, not only at a store
+                    // While picking, a tap selects the product instead of opening it
                     onPress={() =>
-                      router.push({
-                        pathname: '/product/[id]',
-                        params: {
-                          id: String(productId),
-                          from: '/products/history',
-                        },
-                      })
+                      selecting
+                        ? picker.toggle(item.history_id)
+                        : openProduct(item)
                     }
                   />
                 </View>
@@ -433,14 +339,17 @@ function EmptyHistory({
   );
 }
 
-// Updates the current like state of every row for one product
+// Updates the like state of the rows for one product in one color/size
 function setProductLiked(
   items: HistoryItem[],
-  productId: number,
+  changed: HistoryItem,
   isLiked: boolean,
 ): HistoryItem[] {
+  const same = (a?: string | null, b?: string | null) => (a ?? '').toLowerCase() === (b ?? '').toLowerCase();
   return items.map((item) =>
-    item.product.product_id === productId
+    item.product.product_id === changed.product.product_id &&
+    same(item.color, changed.color) &&
+    same(item.size, changed.size)
       ? { ...item, product: { ...item.product, is_liked: isLiked } }
       : item,
   );
@@ -532,80 +441,14 @@ const styles = StyleSheet.create({
   sectionTitle: {
     paddingTop: Spacing.two,
   },
-  compareToolbar: {
-    gap: Spacing.two,
-    paddingVertical: Spacing.two,
-    paddingLeft: Spacing.three,
-    paddingRight: Spacing.two,
-    borderRadius: Radius.medium,
-    backgroundColor: Brand.navy,
-  },
-  onNavy: {
-    color: '#ffffff',
-  },
-  onNavyMuted: {
-    color: 'rgba(255,255,255,0.7)',
-  },
-  // A light red that reads well on navy in both modes
-  onNavyWarning: {
-    color: '#FF8A8A',
-  },
-  compareToolbarRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.two,
-  },
-  onNavyLink: {
-    color: '#C9D6EC',
-  },
-  compareToolbarText: {
-    flex: 1,
-    gap: Spacing.half,
-  },
-  compareButton: {
-    backgroundColor: Brand.red,
-    paddingHorizontal: Spacing.three,
-    paddingVertical: Spacing.two,
-    borderRadius: Radius.small,
-  },
-  compareButtonDisabled: {
-    opacity: 0.4,
-  },
-  compareButtonText: {
-    color: '#ffffff',
-    fontWeight: '700',
-  },
   historyEntry: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.two,
   },
-  selectionButton: {
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: Spacing.one,
-  },
   productCardWrapper: {
     flex: 1,
     minWidth: 0,
-  },
-  checkbox: {
-    height: 20,
-    width: 20,
-    borderWidth: 1.5,
-    borderColor: '#777777',
-    borderRadius: 4,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  checkboxSelected: {
-    borderColor: Brand.navy,
-    backgroundColor: Brand.navy,
-  },
-  checkmark: {
-    color: '#ffffff',
-    fontSize: 15,
-    fontWeight: '700',
   },
   loadMore: {
     paddingVertical: Spacing.two,
