@@ -164,7 +164,7 @@ export default function StaffManagement() {
   return (
     <ThemedView style={styles.root}>
       <View style={styles.fullWidth}>
-        <ScreenHeader title="Manage staff" eyebrow="Management" fallback="/manage" backLabel="Management" />
+        <ScreenHeader title="Manage Staff" eyebrow="Management" fallback="/manage" backLabel="Management" />
       </View>
       <View style={styles.safe}>
         <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">

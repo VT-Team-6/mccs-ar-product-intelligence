@@ -384,13 +384,14 @@ function InStoreShoppingContent() {
                   </ThemedText>
                   <AppButton
                     label="Cancel"
-                    variant="secondary"
+                    variant="danger"
                     onPress={() => setScanning(false)}
                   />
                 </View>
               ) : (
                 <AppButton
                   label="Scan Product"
+                  variant="go"
                   onPress={() => void startScanning()}
                   loading={busy}
                 />
@@ -464,7 +465,7 @@ function InStoreShoppingContent() {
           {/* Leave mode without resetting completion statuses. */}
           <AppButton
             label="Exit Shopping Mode"
-            variant="secondary"
+            variant="danger"
             onPress={() => router.replace('/products/shopping-list')}
           />
         </ScrollView>

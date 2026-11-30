@@ -42,10 +42,10 @@ export default function ManagementScreen() {
   const seesStock = hasPermission("view_inventory");
   const seesOrders = isManager || profile?.role === "store_buyer";
   const inventoryRow = isManager
-    ? { label: "Manage inventory", hint: "Update stock, prices, low-stock levels, and buyer assignments." }
+    ? { label: "Manage Inventory", hint: "Update stock, prices, low-stock levels, and buyer assignments." }
     : hasPermission("manage_stock")
-      ? { label: "Update stock counts", hint: "Enter on-hand quantities or import a stock CSV." }
-      : { label: "View inventory", hint: "Read-only stock counts and availability at your stores." };
+      ? { label: "Update Stock Counts", hint: "Enter on-hand quantities or import a stock CSV." }
+      : { label: "View Inventory", hint: "Read-only stock counts and availability at your stores." };
 
   if (!user || (!loading && !profileLoading && !seesStock && !seesSetup)) return <Redirect href="/" />;
 
@@ -76,7 +76,7 @@ export default function ManagementScreen() {
 
           {canManageStaff && (
             <Row
-              label="Manage staff"
+              label="Manage Staff"
               hint={canManageStoreManagers ? "Assign store managers, buyers, and clerks." : "Assign buyers and clerks at your stores."}
               href="/admin/staff"
             />
@@ -92,7 +92,7 @@ export default function ManagementScreen() {
 
           {seesOrders && (
             <Row
-              label={isManager ? "Reorders" : "Order requests"}
+              label={isManager ? "Reorders" : "Order Requests"}
               hint={
                 isManager
                   ? "Review low stock and send order requests."

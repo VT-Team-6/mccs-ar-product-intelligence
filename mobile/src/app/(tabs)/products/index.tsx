@@ -7,6 +7,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -302,7 +303,8 @@ function LikesContent() {
           style={styles.edgeToEdge}
           contentContainerStyle={[
             styles.list,
-            { paddingBottom: insets.bottom + BottomTabInset + Spacing.three },
+            // Stops just above the tabs, the same as the Shopping List
+            { paddingBottom: Platform.OS === 'ios' ? insets.bottom + Spacing.three : Spacing.three },
           ]}
           keyboardShouldPersistTaps="handled"
           renderItem={({ item }) => (

@@ -1,12 +1,15 @@
 import { useNavigation, useRouter, type Href } from 'expo-router';
-import { Pressable, StyleSheet, Text } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
 
 // The app's one Back button, so going back works the same on every screen:
-// 1. go to "from" (the page that opened this one, e.g. /search?q=nike) when the
-//    page right underneath is just the tabs. That happens after a web refresh,
-//    when the tabs are put back underneath and plain "back" would land on Home.
+// 1. on the web, go to "from" (the page that opened this one, e.g. /search?q=nike)
+//    when the page right underneath is just the tabs. That happens after a web
+//    refresh, when the tabs are put back underneath and plain "back" would land
+//    on Home. On a phone the tabs are still on the right tab, so plain "back"
+//    is right there, and it slides the page away instead of sliding the old
+//    page in from the right like a new one.
 // 2. otherwise go back if there is a previous page in this session
 // 3. otherwise go to the fallback (Home by default)
 export function BackButton({
@@ -40,7 +43,7 @@ export function BackButton({
     const below = pageBelow(navigation);
     const onlyTabsBelow = !below || below.name === '(tabs)';
 
-    if (from && from.startsWith('/') && onlyTabsBelow) {
+    if (from && from.startsWith('/') && onlyTabsBelow && (Platform.OS === 'web' || !router.canGoBack())) {
       router.replace(from as Href);
     } else if (router.canGoBack()) {
       router.back();

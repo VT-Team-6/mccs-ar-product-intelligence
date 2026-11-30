@@ -5,6 +5,7 @@ import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Platform,
   Pressable,
   SectionList,
   StyleSheet,
@@ -19,7 +20,7 @@ import { CompareStrip, PICKED_OUTLINE, useComparePicker } from '@/compare/compar
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { SectionLabel } from '@/components/ui/section-label';
-import { BottomTabInset, Brand, MaxContentWidth, Radius, Spacing } from '@/constants/theme';
+import { Brand, MaxContentWidth, Radius, Spacing } from '@/constants/theme';
 import { useDebouncedValue } from '@/hooks/use-debounced-value';
 import { useTheme } from '@/hooks/use-theme';
 import { useStore } from '@/store/StoreContext';
@@ -238,7 +239,8 @@ function HistoryContent() {
           style={styles.edgeToEdge}
           contentContainerStyle={[
             styles.list,
-            { paddingBottom: insets.bottom + BottomTabInset + Spacing.three },
+            // Stops just above the tabs, the same as the Shopping List
+            { paddingBottom: Platform.OS === 'ios' ? insets.bottom + Spacing.three : Spacing.three },
           ]}
           keyboardShouldPersistTaps="handled"
           renderSectionHeader={({ section }) => (

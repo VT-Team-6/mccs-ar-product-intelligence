@@ -2,9 +2,10 @@ import { useAuth } from '@/auth/AuthContext';
 import { SignInRequired } from '@/components/authentication/SignInRequired';
 
 import { useFocusEffect, useRouter } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -32,7 +33,6 @@ import {
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import {
-  BottomTabInset,
   Brand,
   MaxContentWidth,
   Radius,
@@ -79,8 +79,12 @@ function ShoppingListContent() {
   const [searchError, setSearchError] = useState<string | null>(null);
   const [addingProductId, setAddingProductId] = useState<number | null>(null);
 
+  // Only the first load hides the list behind a spinner; coming back from a
+  // product refreshes quietly in place, so the screen doesn't flash
+  const hasLoaded = useRef(false);
+
   const refresh = useCallback(async () => {
-    setLoading(true);
+    if (!hasLoaded.current) setLoading(true);
     setError(null);
 
     try {
@@ -107,9 +111,12 @@ function ShoppingListContent() {
     } catch (problem) {
       setError(messageOf(problem));
     } finally {
+      hasLoaded.current = true;
       setLoading(false);
     }
-  }, [current?.shopping_list_id]);
+    // A different store means different prices, so the list reloads
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [current?.shopping_list_id, store?.store_id]);
 
   // Refresh when returning from product search or product details.
   useFocusEffect(
@@ -362,6 +369,7 @@ function ShoppingListContent() {
         {!!item.variant_color && !item.variant_size && item.variant_id == null && (
           <ThemedText type="small" themeColor="textSecondary">Size: any</ThemedText>
         )}
+        <ItemPrice item={item} completed={item.is_completed} />
       </Pressable>
 
       {/* How many: − 2 + */}
@@ -419,8 +427,11 @@ function ShoppingListContent() {
           contentContainerStyle={[
             styles.content,
             {
+              // The last button stops about 16 above the tabs. On iPhone the
+              // list already ends above most of the floating tab bar, so only
+              // the home-bar area is added; on Android it ends right at the tabs.
               paddingBottom:
-                insets.bottom + BottomTabInset + Spacing.four,
+                Platform.OS === 'ios' ? insets.bottom + Spacing.three : Spacing.three,
             },
           ]}
         >
@@ -553,84 +564,6 @@ function ShoppingListContent() {
                     </ThemedText>
                   </Pressable>
                 </ThemedView>
-              )}
-
-              {!current ? (
-                <ThemedView style={styles.empty}>
-                  <ThemedText type="smallBold">
-                    No shopping lists yet
-                  </ThemedText>
-                  <ThemedText themeColor="textSecondary">
-                    Select + New to create your first list.
-                  </ThemedText>
-                </ThemedView>
-              ) : (
-                <>
-                  {/* Progress */}
-                  <View style={styles.progressHeader}>
-                    <ThemedText type="smallBold">
-                      {completedCount} of {total} completed
-                    </ThemedText>
-                    <ThemedText
-                      type="small"
-                      themeColor="textSecondary"
-                    >
-                      {Math.round(progress * 100)}%
-                    </ThemedText>
-                  </View>
-
-                  <View
-                    style={[
-                      styles.progressTrack,
-                      { backgroundColor: theme.backgroundElement },
-                    ]}
-                  >
-                    <View
-                      style={[
-                        styles.progressFill,
-                        { width: `${progress * 100}%` },
-                      ]}
-                    />
-                  </View>
-
-                  {/* Incomplete products */}
-                  <View style={styles.section}>
-                    <View style={styles.sectionHeader}>
-                      <ThemedText type="smallBold">
-                        Items to Buy
-                      </ThemedText>
-                      <ThemedText
-                        type="small"
-                        themeColor="textSecondary"
-                      >
-                        {remaining.length} remaining
-                      </ThemedText>
-                    </View>
-
-                    {remaining.length ? (
-                      remaining.map(itemRow)
-                    ) : (
-                      <ThemedText themeColor="textSecondary">
-                        No remaining items.
-                      </ThemedText>
-                    )}
-                  </View>
-
-                  {/* Completed products */}
-                  <View style={styles.section}>
-                    <ThemedText type="smallBold">
-                      Completed ({completed.length})
-                    </ThemedText>
-
-                    {completed.length ? (
-                      completed.map(itemRow)
-                    ) : (
-                      <ThemedText themeColor="textSecondary">
-                        No completed items yet.
-                      </ThemedText>
-                    )}
-                  </View>
-                </>
               )}
 
               {/* Inline product search and direct add-to-list controls. */}
@@ -782,6 +715,108 @@ function ShoppingListContent() {
                 )}
               </View>
 
+              {!current ? (
+                <ThemedView style={styles.empty}>
+                  <ThemedText type="smallBold">
+                    No shopping lists yet
+                  </ThemedText>
+                  <ThemedText themeColor="textSecondary">
+                    Select + New to create your first list.
+                  </ThemedText>
+                </ThemedView>
+              ) : (
+                <>
+                  {/* Progress */}
+                  <View style={styles.progressHeader}>
+                    <ThemedText type="smallBold">
+                      {completedCount} of {total} completed
+                    </ThemedText>
+                    <ThemedText
+                      type="small"
+                      themeColor="textSecondary"
+                    >
+                      {Math.round(progress * 100)}%
+                    </ThemedText>
+                  </View>
+
+                  <View
+                    style={[
+                      styles.progressTrack,
+                      { backgroundColor: theme.backgroundElement },
+                    ]}
+                  >
+                    <View
+                      style={[
+                        styles.progressFill,
+                        { width: `${progress * 100}%` },
+                      ]}
+                    />
+                  </View>
+
+                  {/* Incomplete products */}
+                  <View style={styles.section}>
+                    <View style={styles.sectionHeader}>
+                      <ThemedText type="smallBold">
+                        Items to Buy
+                      </ThemedText>
+                      <ThemedText
+                        type="small"
+                        themeColor="textSecondary"
+                      >
+                        {remaining.length} remaining
+                      </ThemedText>
+                    </View>
+
+                    {remaining.length ? (
+                      remaining.map(itemRow)
+                    ) : (
+                      <ThemedText themeColor="textSecondary">
+                        No remaining items.
+                      </ThemedText>
+                    )}
+                  </View>
+
+                  {/* Completed products */}
+                  <View style={styles.section}>
+                    <ThemedText type="smallBold">
+                      Completed ({completed.length})
+                    </ThemedText>
+
+                    {completed.length ? (
+                      completed.map(itemRow)
+                    ) : (
+                      <ThemedText themeColor="textSecondary">
+                        No completed items yet.
+                      </ThemedText>
+                    )}
+                  </View>
+
+                  {/* What the list comes to at this store */}
+                  {current.items.length > 0 && (
+                    <ThemedView type="backgroundElement" style={styles.totalCard}>
+                      <View style={styles.totalRow}>
+                        <ThemedText type="smallBold">
+                          {current.total_is_estimate ? 'Estimated total' : 'Total'}
+                        </ThemedText>
+                        <ThemedText style={styles.totalAmount}>
+                          {current.estimated_total != null ? money(current.estimated_total) : '—'}
+                        </ThemedText>
+                      </View>
+                      <ThemedText type="small" themeColor="textSecondary">
+                        {current.estimated_total == null
+                          ? 'Pick a store to see prices.'
+                          : [
+                              store?.name ? `Prices at ${store.name}` : null,
+                              current.total_is_estimate ? 'some prices vary by size' : null,
+                            ]
+                              .filter(Boolean)
+                              .join(' · ')}
+                      </ThemedText>
+                    </ThemedView>
+                  )}
+                </>
+              )}
+
               {/* In-Store shopping mode*/}
               <Pressable
                 disabled={!current}
@@ -812,7 +847,45 @@ function messageOf(problem: unknown): string {
     : 'Something went wrong.';
 }
 
+function money(value: number | string): string {
+  return `$${Number(value).toFixed(2)}`;
+}
+
+// "$120.00", "From $120.00", or "$240.00 · 2 × $120.00" for more than one
+function ItemPrice({ item, completed }: { item: ShoppingListItem; completed: boolean }) {
+  if (item.unit_price == null) {
+    return (
+      <ThemedText type="small" themeColor="textSecondary">
+        Not sold at this store
+      </ThemedText>
+    );
+  }
+  const unit = Number(item.unit_price);
+  const quantity = item.quantity ?? 1;
+  const from = item.price_varies ? 'From ' : '';
+  return (
+    <ThemedText type="smallBold" style={completed ? styles.completedText : undefined}>
+      {quantity > 1 ? `${from}${money(unit * quantity)} · ${quantity} × ${money(unit)}` : `${from}${money(unit)}`}
+    </ThemedText>
+  );
+}
+
 const styles = StyleSheet.create({
+  totalCard: {
+    borderRadius: Radius.medium,
+    padding: Spacing.three,
+    gap: Spacing.one,
+  },
+  totalRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  totalAmount: {
+    fontSize: 22,
+    lineHeight: 28,
+    fontWeight: '800',
+  },
   container: {
     flex: 1,
     flexDirection: 'row',

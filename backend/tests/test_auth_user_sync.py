@@ -282,3 +282,17 @@ def test_me_returns_only_current_users_assigned_stores(db, cognito, client):
         assert cognito.calls == [FAKE_TOKEN]
     finally:
         db.execute("DELETE FROM stores WHERE store_id = ANY(%s)", (store_ids,))
+
+
+def test_new_user_starts_with_a_shopping_list(db, cognito, client):
+    body = _sign_in(client, _new_sub()).json()
+    lists = db.execute(
+        "SELECT name, is_active FROM shopping_lists WHERE user_id = %s", (body["user_id"],)
+    ).fetchall()
+    assert lists == [("Shopping List", True)]
+
+    # Signing in again doesn't add another
+    _sign_in(client, body["cognito_sub"])
+    assert db.execute(
+        "SELECT COUNT(*) FROM shopping_lists WHERE user_id = %s", (body["user_id"],)
+    ).fetchone()[0] == 1

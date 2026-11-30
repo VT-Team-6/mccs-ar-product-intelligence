@@ -2,6 +2,8 @@
 
 from psycopg import Connection
 
+import store_selection
+
 class ShoppingListError(Exception):
     def __init__(self, detail: str, status: int = 400):
         super().__init__(detail)
@@ -43,8 +45,16 @@ def list_lists(conn: Connection, user_id: int) -> list[dict]:
     ).fetchall()
 
 def get_list(conn: Connection, user_id: int, list_id: int) -> dict:
-    """One owned list and its products, including completion statuses."""
+    """One owned list and its products, including completion statuses.
+
+    Each item is priced at the shopper's selected store: the exact size/color's
+    price, else the lowest price of the picked color (or of the product), with
+    ``price_varies`` when that's a "from" price. ``estimated_total`` adds up
+    price x quantity for the priced items. MCCS exchanges don't charge sales
+    tax, so there's no tax to add.
+    """
     shopping_list = dict(_owned_list(conn, user_id, list_id))
+    store_id = store_selection.resolve_store_id(conn, user_id, None)
 
     items = conn.execute(
         """
@@ -60,17 +70,42 @@ def get_list(conn: Connection, user_id: int, list_id: int) -> dict:
                        AND lower(pi.color) = lower(COALESCE(v.color, i.color))
                      ORDER BY pi.image_id LIMIT 1),
                    p.image_url
-               ) AS image_url
+               ) AS image_url,
+               price.unit_price,
+               COALESCE(price.price_varies, FALSE) AS price_varies
         FROM shopping_list_items i
         JOIN products p ON p.product_id = i.product_id
         LEFT JOIN product_variants v ON v.variant_id = i.variant_id
-        WHERE i.shopping_list_id = %s
+        LEFT JOIN inventory inv
+            ON inv.product_id = i.product_id AND inv.store_id = %(store)s
+        -- The price at the shopper's store: the exact size/color, else the
+        -- lowest of the picked color (or any), selling sizes only
+        LEFT JOIN LATERAL (
+            SELECT COALESCE(min(vs.price), inv.price) AS unit_price,
+                   count(DISTINCT vs.price) > 1 AS price_varies
+              FROM product_variants pv
+              JOIN variant_stock vs
+                ON vs.variant_id = pv.variant_id AND vs.store_id = %(store)s
+               AND vs.status = 'active'
+             WHERE pv.product_id = i.product_id
+               AND (i.variant_id IS NULL OR pv.variant_id = i.variant_id)
+               AND (i.variant_id IS NOT NULL OR COALESCE(v.color, i.color) IS NULL
+                    OR lower(pv.color) = lower(COALESCE(v.color, i.color)))
+        ) price ON %(store)s::int IS NOT NULL
+        WHERE i.shopping_list_id = %(list)s
         ORDER BY i.is_completed ASC, i.added_at ASC,
                  i.shopping_list_item_id ASC
         """,
-        (list_id,),
+        {"store": store_id, "list": list_id},
     ).fetchall()
 
+    priced = [item for item in items if item["unit_price"] is not None]
+    shopping_list["store_id"] = store_id
+    shopping_list["estimated_total"] = round(
+        sum(float(item["unit_price"]) * (item["quantity"] or 1) for item in priced), 2
+    ) if priced else None
+    # Some rows are "from" prices or have no price here, so the total is an estimate
+    shopping_list["total_is_estimate"] = any(item["price_varies"] for item in items) or len(priced) < len(items)
     shopping_list["items"] = items
     shopping_list["total_items"] = len(items)
     shopping_list["completed_items"] = sum(

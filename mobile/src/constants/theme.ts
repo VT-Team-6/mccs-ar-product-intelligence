@@ -46,6 +46,8 @@ export const Brand = {
   navy: '#0C2340',
   navyLight: '#16325A',
   red: '#940000',
+  // A clear blue for "go" buttons next to a red Cancel/Exit, and sign-in
+  blue: '#2F80ED',
   // Status colors for good / warning / problem messages
   success: '#1E7A46',
   warning: '#B26A00',

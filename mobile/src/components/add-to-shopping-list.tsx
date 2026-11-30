@@ -175,9 +175,10 @@ export function AddToShoppingList({ productId, variantId = null, color = null, v
             style={[styles.dialog, { borderColor: theme.border }]}
           >
             <View style={styles.header}>
-              {/* The title wraps instead of pushing Close out of the box */}
+              {/* The title wraps instead of pushing the X out of the box */}
+              {/* Breaks after "Add to" so "Shopping List" stays together */}
               <ThemedText type="subtitle" style={styles.title}>
-                Add to Shopping List
+                {'Add to\nShopping List'}
               </ThemedText>
 
               <Pressable
@@ -185,10 +186,13 @@ export function AddToShoppingList({ productId, variantId = null, color = null, v
                 accessibilityRole="button"
                 accessibilityLabel="Close list picker"
                 hitSlop={10}
+                style={({ pressed }) => [
+                  styles.closeButton,
+                  { backgroundColor: theme.backgroundElement },
+                  pressed && styles.disabled,
+                ]}
               >
-                <ThemedText type="linkPrimary">
-                  Close
-                </ThemedText>
+                <ThemedText style={styles.closeIcon}>✕</ThemedText>
               </Pressable>
             </View>
 
@@ -258,7 +262,7 @@ export function AddToShoppingList({ productId, variantId = null, color = null, v
                 <Pressable
                   onPress={goToLists}
                   accessibilityRole="button"
-                  style={styles.addButton}>
+                  style={[styles.addButton, styles.wideButton]}>
                   <ThemedText style={styles.addButtonText}>Create a shopping list</ThemedText>
                 </Pressable>
               </View>
@@ -309,6 +313,7 @@ export function AddToShoppingList({ productId, variantId = null, color = null, v
                         accessibilityLabel={`Add to ${list.name}`}
                         style={[
                           styles.addButton,
+                          styles.listAddButton,
                           savingListId !== null && styles.disabled,
                         ]}
                       >
@@ -331,6 +336,9 @@ export function AddToShoppingList({ productId, variantId = null, color = null, v
     </>
   );
 }
+
+// The quantity stepper and the Add buttons share one width so they line up
+const CONTROL_WIDTH = 120;
 
 const styles = StyleSheet.create({
   // Navy outline, the secondary action next to Save to Likes (see UI_STANDARDS.md)
@@ -365,6 +373,22 @@ const styles = StyleSheet.create({
   title: {
     flex: 1,
   },
+  // A round ✕ in the corner instead of the word Close
+  closeButton: {
+    // Lines up with the top line of the title
+    alignSelf: 'flex-start',
+    marginTop: Spacing.one,
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  closeIcon: {
+    fontSize: 16,
+    lineHeight: 20,
+    fontWeight: '700',
+  },
   listScroll: {
     flexGrow: 0,
   },
@@ -374,8 +398,10 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   stepper: {
+    width: CONTROL_WIDTH,
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'space-between',
     borderWidth: 1,
     borderRadius: Radius.medium,
   },
@@ -412,6 +438,11 @@ const styles = StyleSheet.create({
     minWidth: 64,
     alignItems: 'center',
   },
+  // Same width and corners as the quantity stepper above it
+  listAddButton: {
+    width: CONTROL_WIDTH,
+    borderRadius: Radius.medium,
+  },
   addButtonText: {
     color: '#ffffff',
     fontWeight: '700',
@@ -430,6 +461,11 @@ const styles = StyleSheet.create({
   },
   emptyState: {
     gap: Spacing.three,
-    alignItems: 'flex-start',
+  },
+  // Spans the box, as wide as the text above it
+  wideButton: {
+    alignSelf: 'stretch',
+    paddingVertical: Spacing.three,
+    borderRadius: Radius.medium,
   },
 });

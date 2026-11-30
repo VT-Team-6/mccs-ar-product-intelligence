@@ -278,3 +278,47 @@ def test_scan_route_rejects_bad_product_id(client, db, cognito):
     response = client.post("/api/me/shopping-lists/active/scan", json={"product_id": 0})
 
     assert response.status_code == 422
+
+# --- prices ----------------------------------------------------------------
+
+
+def test_list_shows_prices_at_the_shoppers_store_and_a_total(db):
+    user_id = _new_user(db)
+    db.execute("INSERT INTO user_store_selection (user_id, store_id) VALUES (%s, 1)", (user_id,))
+    # A shoe sold at store 1 whose Black pairs cost more, size 10 the most
+    shoe = _new_product(db, "Price Test Sneaker")
+    db.execute("INSERT INTO inventory (product_id, store_id, quantity, price) VALUES (%s, 1, 6, 90)", (shoe,))
+    variants = {}
+    for size, price in (("9", 120), ("10", 140)):
+        variants[size] = db.execute(
+            "INSERT INTO product_variants (product_id, sku, color, size) VALUES (%s, %s, 'Black', %s) RETURNING variant_id",
+            (shoe, f"PT{shoe}-{size}", size),
+        ).fetchone()["variant_id"]
+        db.execute(
+            "INSERT INTO variant_stock (variant_id, store_id, quantity, price) VALUES (%s, 1, 3, %s)"
+            " ON CONFLICT (variant_id, store_id) DO UPDATE SET quantity = 3, price = EXCLUDED.price, status = 'active'",
+            (variants[size], price),
+        )
+    black_10 = variants["10"]
+    listing = shopping_lists.create_list(db, user_id, "Trip")
+    list_id = listing["shopping_list_id"]
+
+    shopping_lists.add_item(db, user_id, list_id, shoe, black_10, None, 2)
+    result = shopping_lists.add_item(db, user_id, list_id, shoe, None, "Black", 1)
+
+    by_pick = {(item["variant_id"], item["variant_color"]): item for item in result["items"]}
+    exact = by_pick[(black_10, "Black")]
+    any_size = by_pick[(None, "Black")]
+    assert float(exact["unit_price"]) == 140 and exact["price_varies"] is False
+    # Black in any size: from the cheapest Black size
+    assert float(any_size["unit_price"]) == 120 and any_size["price_varies"] is True
+    assert result["estimated_total"] == 140 * 2 + 120
+    assert result["total_is_estimate"] is True
+
+
+def test_list_has_no_prices_without_a_store(db):
+    user_id = _new_user(db)
+    listing = shopping_lists.create_list(db, user_id, "No store")
+    result = shopping_lists.add_item(db, user_id, listing["shopping_list_id"], _new_product(db), None, None, 1)
+    assert result["items"][0]["unit_price"] is None
+    assert result["estimated_total"] is None

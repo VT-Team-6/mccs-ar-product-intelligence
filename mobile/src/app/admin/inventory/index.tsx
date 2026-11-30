@@ -170,7 +170,7 @@ export default function InventoryScreen() {
   return (
     <ThemedView style={styles.container}>
       <ScreenHeader
-        title={canManageInventory ? "Manage inventory" : canUpdateStock ? "Stock counts" : "View inventory"}
+        title={canManageInventory ? "Manage Inventory" : canUpdateStock ? "Stock Counts" : "View Inventory"}
         eyebrow={canUpdateStock ? "Management" : "Read only"}
         subtitle={store?.name}
         fallback="/manage"
@@ -251,6 +251,15 @@ export default function InventoryScreen() {
           contentContainerStyle={[[styles.list, { paddingBottom: insets.bottom + Spacing.three }], styles.edgePadding]}
           keyboardShouldPersistTaps="handled"
           renderItem={({ item }) => <StockRow item={item} onPress={() => openItem(item)} />}
+          // How many products this store has on this tab (selling, waiting or
+          // discontinued), or how many match the search. It scrolls with the list.
+          ListHeaderComponent={
+            items.length > 0 ? (
+              <ThemedText type="small" themeColor="textSecondary">
+                {inventoryCount(query ? visibleItems.length : items.length, items.length, status, !!query)}
+              </ThemedText>
+            ) : null
+          }
           ListEmptyComponent={
             !loading && !error && store ? (
               <ThemedText themeColor="textSecondary">
@@ -336,6 +345,12 @@ function StockRow({ item, onPress }: { item: StoreStockEntry; onPress: () => voi
       </ThemedView>
     </Pressable>
   );
+}
+
+// "42 products", "3 waiting for approval", "5 discontinued", or "3 of 42 products" while searching
+function inventoryCount(shown: number, total: number, status: InventoryStatus, searching: boolean): string {
+  const noun = status === "pending" ? "waiting for approval" : status === "discontinued" ? "discontinued" : total === 1 ? "product" : "products";
+  return searching ? `${shown} of ${total} ${noun}` : `${total} ${noun}`;
 }
 
 const styles = StyleSheet.create({

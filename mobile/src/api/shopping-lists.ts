@@ -17,6 +17,11 @@ export type ShoppingListItem = {
   variant_size?: string | null;
   // How many, 1 to 99
   quantity?: number;
+  // The price of one at the shopper's store (null when it isn't sold there or
+  // no store is picked); price_varies when it's a "from" price, e.g. Black in
+  // any size where sizes cost different amounts
+  unit_price?: number | string | null;
+  price_varies?: boolean;
 };
 
 export const MAX_LIST_QUANTITY = 99;
@@ -48,6 +53,11 @@ export type ShoppingListSummary = {
 // Full list including products.
 export type ShoppingList = ShoppingListSummary & {
   items: ShoppingListItem[];
+  // Price x quantity of every priced item at the shopper's store; MCCS
+  // exchanges don't charge sales tax, so there's none to add
+  estimated_total?: number | null;
+  // Some prices are "from" prices or missing, so the total is approximate
+  total_is_estimate?: boolean;
 };
 
 const BASE = '/api/me/shopping-lists';

@@ -430,7 +430,7 @@ export default function ReordersScreen() {
   return (
     <ThemedView style={styles.container}>
       <ScreenHeader
-        title={isManager ? "Reorders" : "Order requests"}
+        title={isManager ? "Reorders" : "Order Requests"}
         eyebrow="Management"
         subtitle={isManager ? store?.name : "Order requests sent to you"}
         fallback="/manage"

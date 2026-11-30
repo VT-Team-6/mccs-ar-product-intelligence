@@ -160,6 +160,12 @@ def require_authenticated_user(
                 """,
                 (cognito_sub, email),
             ).fetchone()
+            # Everyone starts with a list called "Shopping List", so adding a
+            # product works right away; they can rename or delete it
+            conn.execute(
+                "INSERT INTO shopping_lists (user_id, name, is_active) VALUES (%s, 'Shopping List', TRUE)",
+                (user["user_id"],),
+            )
         return get_user_access(conn, user)
 
 
