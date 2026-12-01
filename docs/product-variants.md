@@ -61,7 +61,7 @@ Every shoe gets sizes 7–12; coffee and shampoo get the size from their name pl
 double size at 1.7× the price, and the size moves out of the name. Each store's stock
 is split across the sizes so totals stay the same, and the low-stock level becomes 1
 per size. Colors are on one showcase product per type (Nike Air Force 1: White, Black, and two-tone White/Black;
-JanSport SuperBreak; Sony WH-1000XM4C), since each color needs its own photos. Existing
+JanSport SuperBreak; Sony WH-1000XM4), since each color needs its own photos. Existing
 photos of coffee and shampoo are tagged with their first size.
 
 The tests use products 1–4 as plain stock fixtures, so `conftest.apply_init_sql`

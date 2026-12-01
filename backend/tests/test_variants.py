@@ -662,7 +662,7 @@ def test_showcase_products_have_their_real_options(db):
     assert [row["size"] for row in folgers] == ["25.9 oz", "40.3 oz"]
     assert folgers[1]["price"] > folgers[0]["price"]
     assert [row["size"] for row in options("Dove Daily Moisture Shampoo")] == ["8.5 fl oz", "28 fl oz"]
-    sony = options("Sony WH-1000XM4C Wireless Headphones")
+    sony = options("Sony WH-1000XM4 Wireless Headphones")
     assert [row["color"] for row in sony] == ["Black", "Lavender", "Platinum Silver"]
 
 
