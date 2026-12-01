@@ -5,6 +5,7 @@ import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   Platform,
   Pressable,
   ScrollView,
@@ -20,6 +21,8 @@ import {
 import {
   activateShoppingList,
   createShoppingList,
+  deleteShoppingList,
+  renameShoppingList,
   getShoppingList,
   listShoppingLists,
   MAX_LIST_QUANTITY,
@@ -71,6 +74,9 @@ function ShoppingListContent() {
   const [showListPicker, setShowListPicker] = useState(false);
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [newListName, setNewListName] = useState('');
+  // The ⋯ panel: rename or delete the list on screen
+  const [showManage, setShowManage] = useState(false);
+  const [renameText, setRenameText] = useState('');
   const [searchText, setSearchText] = useState('');
   const searchQuery = useDebouncedValue(searchText.trim());
 
@@ -82,6 +88,16 @@ function ShoppingListContent() {
   // Only the first load hides the list behind a spinner; coming back from a
   // product refreshes quietly in place, so the screen doesn't flash
   const hasLoaded = useRef(false);
+
+  // Typing in the New list or Rename form scrolls that form to the top of the
+  // screen, so its field and buttons stay above the keyboard
+  const scrollRef = useRef<ScrollView>(null);
+  const formTop = useRef(0);
+  const showFormAboveKeyboard = () => {
+    setTimeout(() => {
+      scrollRef.current?.scrollTo({ y: Math.max(formTop.current - Spacing.three, 0), animated: true });
+    }, Platform.OS === 'ios' ? 50 : 250);
+  };
 
   const refresh = useCallback(async () => {
     if (!hasLoaded.current) setLoading(true);
@@ -147,6 +163,60 @@ function ShoppingListContent() {
       setLists(await listShoppingLists());
       setNewListName('');
       setShowCreateForm(false);
+      setShowListPicker(false);
+    } catch (problem) {
+      setError(messageOf(problem));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const renameList = async () => {
+    if (!current) return;
+    const name = renameText.trim();
+    if (!name) {
+      setError('Enter a name for your shopping list.');
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const renamed = await renameShoppingList(current.shopping_list_id, name);
+      setCurrent(renamed);
+      setLists(await listShoppingLists());
+      setShowManage(false);
+    } catch (problem) {
+      setError(messageOf(problem));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // Asks first, since the list and everything on it are gone for good
+  const confirmDeleteList = () => {
+    if (!current) return;
+    const doomed = current;
+    Alert.alert(
+      `Delete "${doomed.name}"?`,
+      'This removes the list and everything on it.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Delete', style: 'destructive', onPress: () => void deleteList(doomed.shopping_list_id) },
+      ],
+    );
+  };
+
+  const deleteList = async (listId: number) => {
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await deleteShoppingList(listId);
+      const available = await listShoppingLists();
+      setLists(available);
+      // Show the list that's active now, else any other; none left shows "Create"
+      const next = result.active_list_id ?? available[0]?.shopping_list_id ?? null;
+      setCurrent(next === null ? null : await getShoppingList(next));
+      setShowManage(false);
       setShowListPicker(false);
     } catch (problem) {
       setError(messageOf(problem));
@@ -306,6 +376,8 @@ function ShoppingListContent() {
   const completed =
     current?.items.filter((item) => item.is_completed) ?? [];
 
+  // Counted by quantity: 5 of the same shampoo are 5 items
+  const units = (items: ShoppingListItem[]) => items.reduce((sum, item) => sum + (item.quantity ?? 1), 0);
   const total = current?.total_items ?? 0;
   const completedCount = current?.completed_items ?? 0;
   const progress = total ? completedCount / total : 0;
@@ -423,7 +495,10 @@ function ShoppingListContent() {
         style={styles.safeArea}
       >
         <ScrollView
+          ref={scrollRef}
           keyboardShouldPersistTaps="handled"
+          // iPhone: room to scroll the content above the keyboard
+          automaticallyAdjustKeyboardInsets
           contentContainerStyle={[
             styles.content,
             {
@@ -468,9 +543,10 @@ function ShoppingListContent() {
                     styles.selector,
                     { backgroundColor: theme.backgroundElement },
                   ]}
-                  onPress={() =>
-                    setShowListPicker((open) => !open)
-                  }
+                  onPress={() => {
+                    setShowListPicker((open) => !open);
+                    setShowManage(false);
+                  }}
                   disabled={busy}
                 >
                   <ThemedText type="smallBold">
@@ -493,14 +569,92 @@ function ShoppingListContent() {
                     styles.newButton,
                     { backgroundColor: theme.backgroundElement },
                   ]}
-                  onPress={() => setShowCreateForm((open) => !open)}
+                  onPress={() => {
+                    setShowCreateForm((open) => !open);
+                    setShowManage(false);
+                  }}
                   disabled={busy}
                 >
                   <ThemedText type="smallBold">
                     + New
                   </ThemedText>
                 </Pressable>
+
+                {/* Rename or delete the list on screen */}
+                {current && (
+                  <Pressable
+                    style={[
+                      styles.newButton,
+                      { backgroundColor: theme.backgroundElement },
+                    ]}
+                    onPress={() => {
+                      setShowManage((open) => !open);
+                      setRenameText(current.name);
+                      setShowCreateForm(false);
+                      setShowListPicker(false);
+                    }}
+                    disabled={busy}
+                    accessibilityRole="button"
+                    accessibilityLabel="Rename or delete this list"
+                  >
+                    <ThemedText type="smallBold">⋯</ThemedText>
+                  </Pressable>
+                )}
               </View>
+
+              {showManage && current && (
+                <ThemedView
+                  type="backgroundElement"
+                  style={styles.createForm}
+                  onLayout={(event) => {
+                    formTop.current = event.nativeEvent.layout.y;
+                  }}>
+                  <ThemedText type="smallBold">Rename list</ThemedText>
+                  <TextInput
+                    value={renameText}
+                    onChangeText={setRenameText}
+                    placeholder="List name"
+                    placeholderTextColor={theme.textSecondary}
+                    maxLength={100}
+                    returnKeyType="done"
+                    onFocus={showFormAboveKeyboard}
+                    onSubmitEditing={() => void renameList()}
+                    style={[
+                      styles.textInput,
+                      { color: theme.text, borderColor: theme.textSecondary },
+                    ]}
+                  />
+                  <View style={styles.manageButtons}>
+                    <Pressable
+                      onPress={confirmDeleteList}
+                      disabled={busy}
+                      accessibilityRole="button"
+                      style={({ pressed }) => [
+                        styles.manageButton,
+                        { backgroundColor: theme.background },
+                        pressed && styles.manageButtonPressed,
+                      ]}>
+                      <ThemedText type="smallBold" style={{ color: theme.danger }}>
+                        Delete List
+                      </ThemedText>
+                    </Pressable>
+                    <Pressable
+                      onPress={() => void renameList()}
+                      disabled={busy || !renameText.trim() || renameText.trim() === current.name}
+                      accessibilityRole="button"
+                      style={({ pressed }) => [
+                        styles.manageButton,
+                        { backgroundColor: theme.background },
+                        (pressed || !renameText.trim() || renameText.trim() === current.name) &&
+                          styles.manageButtonPressed,
+                      ]}>
+                      <ThemedText type="smallBold" style={{ color: Brand.blue }}>
+                        Save Name
+                      </ThemedText>
+                    </Pressable>
+                  </View>
+                </ThemedView>
+              )}
 
               {showListPicker && (
                 <ThemedView
@@ -534,6 +688,9 @@ function ShoppingListContent() {
                 <ThemedView
                   type="backgroundElement"
                   style={styles.createForm}
+                  onLayout={(event) => {
+                    formTop.current = event.nativeEvent.layout.y;
+                  }}
                 >
                   <ThemedText type="smallBold">
                     New shopping list
@@ -543,6 +700,10 @@ function ShoppingListContent() {
                     value={newListName}
                     onChangeText={setNewListName}
                     placeholder="e.g. Weekly Shopping"
+                    onFocus={showFormAboveKeyboard}
+                    // The keyboard's Done key creates the list, same as Create List
+                    returnKeyType="done"
+                    onSubmitEditing={() => void createList()}
                     placeholderTextColor={theme.textSecondary}
                     maxLength={100}
                     style={[
@@ -763,7 +924,7 @@ function ShoppingListContent() {
                         type="small"
                         themeColor="textSecondary"
                       >
-                        {remaining.length} remaining
+                        {units(remaining)} remaining
                       </ThemedText>
                     </View>
 
@@ -779,7 +940,7 @@ function ShoppingListContent() {
                   {/* Completed products */}
                   <View style={styles.section}>
                     <ThemedText type="smallBold">
-                      Completed ({completed.length})
+                      Completed ({units(completed)})
                     </ThemedText>
 
                     {completed.length ? (
@@ -927,6 +1088,19 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+  },
+  manageButtons: {
+    flexDirection: 'row',
+    gap: Spacing.two,
+  },
+  manageButton: {
+    flex: 1,
+    alignItems: 'center',
+    paddingVertical: Spacing.three,
+    borderRadius: Radius.medium,
+  },
+  manageButtonPressed: {
+    opacity: 0.5,
   },
   createForm: {
     padding: Spacing.three,

@@ -30,9 +30,9 @@ def list_lists(conn: Connection, user_id: int) -> list[dict]:
         """
         SELECT l.shopping_list_id, l.name, l.is_active,
                l.created_at, l.updated_at,
-               COUNT(i.shopping_list_item_id)::int AS total_items,
-               COUNT(i.shopping_list_item_id)
-                   FILTER (WHERE i.is_completed)::int AS completed_items
+               -- Counted by quantity: 5 of the same shampoo are 5 items
+               COALESCE(SUM(i.quantity), 0)::int AS total_items,
+               COALESCE(SUM(i.quantity) FILTER (WHERE i.is_completed), 0)::int AS completed_items
         FROM shopping_lists l
         LEFT JOIN shopping_list_items i
             ON i.shopping_list_id = l.shopping_list_id
@@ -107,9 +107,10 @@ def get_list(conn: Connection, user_id: int, list_id: int) -> dict:
     # Some rows are "from" prices or have no price here, so the total is an estimate
     shopping_list["total_is_estimate"] = any(item["price_varies"] for item in items) or len(priced) < len(items)
     shopping_list["items"] = items
-    shopping_list["total_items"] = len(items)
+    # Counted by quantity: 5 of the same shampoo are 5 items
+    shopping_list["total_items"] = sum(item["quantity"] or 1 for item in items)
     shopping_list["completed_items"] = sum(
-        bool(item["is_completed"]) for item in items
+        (item["quantity"] or 1) for item in items if item["is_completed"]
     )
     return shopping_list
 
@@ -160,6 +161,52 @@ def create_list(conn: Connection, user_id: int, name: str) -> dict:
         user_id,
         created["shopping_list_id"],
     )
+
+def rename_list(conn: Connection, user_id: int, list_id: int, name: str) -> dict:
+    """Give one of the customer's lists a new name."""
+    _owned_list(conn, user_id, list_id)
+    clean_name = name.strip()
+    if not clean_name or len(clean_name) > 100:
+        raise ShoppingListError("List name must be 1 to 100 characters")
+    conn.execute(
+        "UPDATE shopping_lists SET name = %s, updated_at = NOW() WHERE shopping_list_id = %s",
+        (clean_name, list_id),
+    )
+    return get_list(conn, user_id, list_id)
+
+
+def delete_list(conn: Connection, user_id: int, list_id: int) -> dict:
+    """Delete one of the customer's lists and its items. If it was the active
+    list, their most recently updated other list becomes active, so scanning
+    in the store still has a list to check off. Returns the list now active
+    (or None when it was their last one)."""
+    deleted = _owned_list(conn, user_id, list_id)
+    # Serialize with creating/activating lists
+    conn.execute("SELECT user_id FROM users WHERE user_id = %s FOR UPDATE", (user_id,)).fetchone()
+    conn.execute("DELETE FROM shopping_lists WHERE shopping_list_id = %s", (list_id,))
+
+    active = conn.execute(
+        "SELECT shopping_list_id FROM shopping_lists WHERE user_id = %s AND is_active",
+        (user_id,),
+    ).fetchone()
+    if active is None and deleted["is_active"]:
+        active = conn.execute(
+            """
+            SELECT shopping_list_id FROM shopping_lists
+             WHERE user_id = %s ORDER BY updated_at DESC, shopping_list_id DESC LIMIT 1
+            """,
+            (user_id,),
+        ).fetchone()
+        if active is not None:
+            conn.execute(
+                "UPDATE shopping_lists SET is_active = TRUE, updated_at = NOW() WHERE shopping_list_id = %s",
+                (active["shopping_list_id"],),
+            )
+    return {
+        "deleted_list_id": list_id,
+        "active_list_id": active["shopping_list_id"] if active else None,
+    }
+
 
 def activate_list(conn: Connection, user_id: int, list_id: int) -> dict:
     """Make this the customer's only active list."""

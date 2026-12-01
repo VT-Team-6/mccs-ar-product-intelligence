@@ -138,7 +138,10 @@ def test_adding_the_same_product_twice_keeps_one_item(db):
     shopping_lists.add_item(db, user_id, list_id, product_id)
     result = shopping_lists.add_item(db, user_id, list_id, product_id)
 
-    assert result["total_items"] == 1
+    # One row with 2 of it; the count goes by quantity
+    assert len(result["items"]) == 1
+    assert result["items"][0]["quantity"] == 2
+    assert result["total_items"] == 2
 
 
 def test_other_users_list_is_not_found(db):
@@ -322,3 +325,56 @@ def test_list_has_no_prices_without_a_store(db):
     result = shopping_lists.add_item(db, user_id, listing["shopping_list_id"], _new_product(db), None, None, 1)
     assert result["items"][0]["unit_price"] is None
     assert result["estimated_total"] is None
+
+
+def test_counts_go_by_quantity(db):
+    user_id = _new_user(db)
+    list_id = shopping_lists.create_list(db, user_id, "Counts")["shopping_list_id"]
+    shopping_lists.add_item(db, user_id, list_id, _new_product(db, "Count Five"), None, None, 5)
+    result = shopping_lists.add_item(db, user_id, list_id, _new_product(db, "Count One"), None, None, 1)
+    assert result["total_items"] == 6
+    five = next(item for item in result["items"] if item["quantity"] == 5)
+    done = shopping_lists.set_item_completion(db, user_id, list_id, five["shopping_list_item_id"], True)
+    assert done["completed_items"] == 5
+    summary = next(l for l in shopping_lists.list_lists(db, user_id) if l["shopping_list_id"] == list_id)
+    assert (summary["total_items"], summary["completed_items"]) == (6, 5)
+
+
+# --- renaming and deleting lists ---------------------------------------------
+
+
+def test_rename_a_list(db):
+    user_id = _new_user(db)
+    list_id = shopping_lists.create_list(db, user_id, "Groceries")["shopping_list_id"]
+    renamed = shopping_lists.rename_list(db, user_id, list_id, "  Weekend trip  ")
+    assert renamed["name"] == "Weekend trip"
+    with pytest.raises(shopping_lists.ShoppingListError):
+        shopping_lists.rename_list(db, user_id, list_id, "   ")
+    # Someone else's list isn't found
+    with pytest.raises(shopping_lists.ShoppingListError) as error:
+        shopping_lists.rename_list(db, _new_user(db), list_id, "Mine now")
+    assert error.value.status == 404
+
+
+def test_deleting_the_active_list_makes_another_one_active(db):
+    user_id = _new_user(db)
+    older = shopping_lists.create_list(db, user_id, "Older")["shopping_list_id"]
+    active = shopping_lists.create_list(db, user_id, "Active")["shopping_list_id"]
+    shopping_lists.add_item(db, user_id, active, _new_product(db, "Delete Me Item"), None, None, 2)
+
+    result = shopping_lists.delete_list(db, user_id, active)
+
+    assert result == {"deleted_list_id": active, "active_list_id": older}
+    lists = shopping_lists.list_lists(db, user_id)
+    assert [(l["shopping_list_id"], l["is_active"]) for l in lists] == [(older, True)]
+    # Its items went with it
+    assert db.execute(
+        "SELECT COUNT(*) AS n FROM shopping_list_items WHERE shopping_list_id = %s", (active,)
+    ).fetchone()["n"] == 0
+
+
+def test_deleting_the_last_list_leaves_none_active(db):
+    user_id = _new_user(db)
+    only = shopping_lists.create_list(db, user_id, "Only")["shopping_list_id"]
+    assert shopping_lists.delete_list(db, user_id, only)["active_list_id"] is None
+    assert shopping_lists.list_lists(db, user_id) == []

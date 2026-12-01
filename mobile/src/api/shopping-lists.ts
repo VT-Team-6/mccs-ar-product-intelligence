@@ -222,3 +222,21 @@ export async function getActiveListStatus(productId: number): Promise<ActiveList
   const response = await authenticatedFetch(`${BASE}/active/products/${productId}`);
   return readResponse(response, 'Could not load your shopping list.');
 }
+
+// Give one of the user's lists a new name.
+export async function renameShoppingList(listId: number, name: string): Promise<ShoppingList> {
+  const response = await authenticatedFetch(`${BASE}/${listId}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ name: name.trim() }),
+  });
+  return readResponse(response, 'Could not rename the shopping list.');
+}
+
+// Delete a list and everything on it. If it was the active list, another one
+// becomes active; active_list_id is null when it was the last list.
+export async function deleteShoppingList(
+  listId: number,
+): Promise<{ deleted_list_id: number; active_list_id: number | null }> {
+  const response = await authenticatedFetch(`${BASE}/${listId}`, { method: 'DELETE' });
+  return readResponse(response, 'Could not delete the shopping list.');
+}

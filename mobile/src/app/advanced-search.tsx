@@ -296,7 +296,10 @@ export default function AdvancedSearchScreen() {
         }
       />
 
-      <KeyboardAvoidingView style={styles.container} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      {/* Lifts the message box above the keyboard on both platforms. It only
+          adds the space the keyboard actually covers, so a phone that already
+          shrinks the screen for the keyboard isn't lifted twice. */}
+      <KeyboardAvoidingView style={styles.container} behavior="padding">
         <ScrollView
           ref={scroll}
           // Full width, so the scroll bar sits at the screen's edge
