@@ -128,14 +128,16 @@ def build_recommendations(
                   FROM product_variants v
                   LEFT JOIN variant_stock vs ON vs.variant_id = v.variant_id AND vs.store_id = %s
                  WHERE COALESCE(vs.status, 'active') = 'active'
+                   -- Another store's own colors/sizes aren't offered here
+                   AND (v.store_id IS NULL OR v.store_id = %s)
                  ORDER BY v.product_id, v.color_order, v.size_order
                 """,
-                (resolved,),
+                (resolved, resolved),
             ).fetchall()
         else:
             option_rows = conn.execute(
                 "SELECT product_id, color, size, TRUE AS in_stock FROM product_variants"
-                " ORDER BY product_id, color_order, size_order"
+                " WHERE store_id IS NULL ORDER BY product_id, color_order, size_order"
             ).fetchall()
         for row in option_rows:
             options.setdefault(row["product_id"], []).append(

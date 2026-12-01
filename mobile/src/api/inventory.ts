@@ -38,6 +38,8 @@ export type StoreStockEntry = {
   low_variant_count?: number;
   // How many colors/sizes have their own low-stock level
   custom_level_count?: number;
+  // New colors/sizes for every store, waiting for this store to approve
+  pending_options?: number;
 };
 
 type StoreStockPage = {

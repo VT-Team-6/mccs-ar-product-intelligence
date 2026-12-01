@@ -25,7 +25,8 @@ export type StoreVariant = Variant & {
   low_stock_threshold: number;
   own_low_stock_threshold: number | null;
   // Selling ("active") or discontinued at this store
-  status?: "active" | "discontinued";
+  // "pending": new for every store, waiting for this store to approve it
+  status?: "active" | "discontinued" | "pending";
 };
 
 export type VariantColor = { name: string; hex: string | null; hex2?: string | null };
@@ -113,9 +114,36 @@ export async function getAdminVariants(productId: number): Promise<Variant[]> {
   return response.json();
 }
 
-// Replaces the product's colors and sizes. Combinations that stay keep their stock.
-export async function setVariantOptions(productId: number, options: VariantOptions): Promise<Variant[]> {
-  const response = await authenticatedFetch(`/api/admin/products/${productId}/variants`, {
+// What the Colors & Sizes screen shows and who can change what: the colors
+// and sizes every store has, the store's own extra ones, and the access
+export type ProductOptions = VariantOptions & {
+  own_colors: VariantColor[];
+  own_sizes: string[];
+  // The store whose own options these are, when this person can add them
+  store_id: number | null;
+  store_name: string | null;
+  // The store that added the product, or MCCS: changes them for every store
+  can_edit_shared: boolean;
+  // A manager of a store that carries it: adds colors/sizes just for that store
+  can_add_own: boolean;
+};
+
+export async function getProductOptions(productId: number, storeId?: number): Promise<ProductOptions> {
+  const query = storeId ? `?store_id=${storeId}` : "";
+  const response = await authenticatedFetch(`/api/admin/products/${productId}/options${query}`);
+  if (!response.ok) throw await problem(response, "Could not load the sizes and colors");
+  return response.json();
+}
+
+// Replaces the product's colors and sizes: the ones for every store, or with
+// storeId, that store's own extra ones. Combinations that stay keep their stock.
+export async function setVariantOptions(
+  productId: number,
+  options: VariantOptions,
+  storeId?: number,
+): Promise<Variant[]> {
+  const query = storeId ? `?store_id=${storeId}` : "";
+  const response = await authenticatedFetch(`/api/admin/products/${productId}/variants${query}`, {
     method: "PUT",
     body: JSON.stringify(options),
   });

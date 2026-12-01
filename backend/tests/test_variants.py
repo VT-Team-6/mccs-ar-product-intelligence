@@ -1036,3 +1036,174 @@ def test_history_remembers_the_coffee_size_viewed(client, db):
     assert (view["color"], view["size"]) == (None, "25.9 oz")
     item = next(i for i in client.get("/api/me/product-history?store_id=1").json()["items"] if i["product"]["product_id"] == coffee)
     assert item["size"] == "25.9 oz"
+
+
+# --- store-only colors and sizes ----------------------------------------------
+
+
+def _shared_shoe(client, db) -> int:
+    """A shoe added by store 1, carried by stores 1 and 2, in White/Black and 9/10."""
+    _sign_in(client, db)
+    shoe = _new_product(db, stores=(1, 2))
+    db.execute("UPDATE products SET created_by_store_id = 1 WHERE product_id = %s", (shoe,))
+    saved = client.put(f"/api/admin/products/{shoe}/variants", json={
+        "colors": [{"name": "White", "hex": "#FFFFFF"}, {"name": "Black", "hex": "#111111"}],
+        "sizes": ["9", "10"],
+    })
+    assert saved.status_code == 200, saved.text
+    return shoe
+
+
+def _names(client, shoe, store_id):
+    rows = client.get(f"/api/products/{shoe}/variants?store_id={store_id}").json()
+    return sorted({(r["color"], r["size"]) for r in rows})
+
+
+def test_a_store_adds_a_color_only_for_itself(client, db):
+    shoe = _shared_shoe(client, db)
+    _sign_in(client, db, role="store_admin", token="outlet-manager", store_ids=(2,))
+
+    options = client.get(f"/api/admin/products/{shoe}/options?store_id=2").json()
+    assert (options["can_edit_shared"], options["can_add_own"]) == (False, True)
+    assert options["store_name"] == "MCCS Outlet Store"
+
+    added = client.put(f"/api/admin/products/{shoe}/variants?store_id=2", json={
+        "colors": [{"name": "Volt", "hex": "#CEFF00"}], "sizes": [],
+    })
+    assert added.status_code == 200, added.text
+    assert {(r["color"], r["store_id"]) for r in added.json() if r["color"] == "Volt"} == {("Volt", 2)}
+
+    # Only the Outlet Store has it, in every shared size
+    assert ("Volt", "9") in _names(client, shoe, 2) and ("Volt", "10") in _names(client, shoe, 2)
+    assert all(color != "Volt" for color, _ in _names(client, shoe, 1))
+    assert db.execute(
+        """SELECT count(*) AS n FROM variant_stock vs JOIN product_variants v USING (variant_id)
+            WHERE v.product_id = %s AND v.color = 'Volt' AND vs.store_id = 1""", (shoe,)
+    ).fetchone()["n"] == 0
+    options = client.get(f"/api/admin/products/{shoe}/options?store_id=2").json()
+    assert [c["name"] for c in options["own_colors"]] == ["Volt"]
+    assert [c["name"] for c in options["colors"]] == ["White", "Black"]
+
+
+def test_a_store_cant_change_the_shared_options(client, db):
+    shoe = _shared_shoe(client, db)
+    _sign_in(client, db, role="store_admin", token="outlet-manager-2", store_ids=(2,))
+    # Removing a shared color for everyone isn't theirs to do
+    assert client.put(f"/api/admin/products/{shoe}/variants", json={
+        "colors": [{"name": "White"}], "sizes": ["9", "10"],
+    }).status_code == 403
+    # A name that's already shared
+    taken = client.put(f"/api/admin/products/{shoe}/variants?store_id=2", json={"colors": [{"name": "black"}]})
+    assert taken.status_code == 422, taken.text
+    assert "already" in taken.json()["detail"]
+    # Another store's options
+    assert client.put(f"/api/admin/products/{shoe}/variants?store_id=1", json={
+        "colors": [{"name": "Volt"}],
+    }).status_code == 403
+
+
+def test_a_product_without_colors_doesnt_get_store_colors(client, db):
+    _sign_in(client, db)
+    boot = _new_product(db, stores=(1, 2))
+    client.put(f"/api/admin/products/{boot}/variants", json={"colors": [], "sizes": ["9", "10"]})
+    _sign_in(client, db, role="store_admin", token="outlet-manager-3", store_ids=(2,))
+    refused = client.put(f"/api/admin/products/{boot}/variants?store_id=2", json={"colors": [{"name": "Volt"}]})
+    assert refused.status_code == 422 and "doesn't come in colors" in refused.json()["detail"]
+    # A size of its own is fine
+    assert client.put(f"/api/admin/products/{boot}/variants?store_id=2", json={"sizes": ["15"]}).status_code == 200
+    assert ((None, "15") in _names(client, boot, 2)) and ((None, "15") not in _names(client, boot, 1))
+
+
+def test_sharing_a_stores_own_color_keeps_its_stock(client, db):
+    shoe = _shared_shoe(client, db)
+    _sign_in(client, db, role="store_admin", token="outlet-manager-4", store_ids=(2,))
+    client.put(f"/api/admin/products/{shoe}/variants?store_id=2", json={"colors": [{"name": "Volt", "hex": "#CEFF00"}]})
+    volt_10 = db.execute(
+        "SELECT variant_id FROM product_variants WHERE product_id = %s AND color = 'Volt' AND size = '10'", (shoe,)
+    ).fetchone()["variant_id"]
+    db.execute("UPDATE variant_stock SET quantity = 7 WHERE variant_id = %s AND store_id = 2", (volt_10,))
+
+    # MCCS makes Volt a color for every store, and drops size 9
+    _sign_in(client, db)
+    client.put(f"/api/admin/products/{shoe}/variants", json={
+        "colors": [{"name": "White"}, {"name": "Black"}, {"name": "Volt", "hex": "#CEFF00"}], "sizes": ["10"],
+    })
+    row = db.execute("SELECT variant_id, store_id FROM product_variants WHERE variant_id = %s", (volt_10,)).fetchone()
+    assert row["store_id"] is None
+    stock = {r["store_id"]: r["quantity"] for r in db.execute(
+        "SELECT store_id, quantity FROM variant_stock WHERE variant_id = %s", (volt_10,)).fetchall()}
+    assert stock == {1: 0, 2: 7}
+    assert _names(client, shoe, 1) == _names(client, shoe, 2) == [("Black", "10"), ("Volt", "10"), ("White", "10")]
+
+
+def test_a_store_that_stops_carrying_a_product_loses_its_own_options(client, db):
+    shoe = _shared_shoe(client, db)
+    _sign_in(client, db, role="store_admin", token="outlet-manager-5", store_ids=(2,))
+    client.put(f"/api/admin/products/{shoe}/variants?store_id=2", json={"colors": [{"name": "Volt"}]})
+    db.execute("DELETE FROM inventory WHERE product_id = %s AND store_id = 2", (shoe,))
+    assert db.execute(
+        "SELECT count(*) AS n FROM product_variants WHERE product_id = %s AND store_id IS NOT NULL", (shoe,)
+    ).fetchone()["n"] == 0
+
+
+# --- new shared colors/sizes wait for each store to approve -------------------
+
+
+def _status(db, shoe, color, store_id):
+    return {r["status"] for r in db.execute(
+        """SELECT vs.status FROM variant_stock vs JOIN product_variants v USING (variant_id)
+            WHERE v.product_id = %s AND v.color = %s AND vs.store_id = %s""", (shoe, color, store_id)
+    ).fetchall()}
+
+
+def test_a_color_added_for_every_store_waits_for_each_store(client, db):
+    shoe = _shared_shoe(client, db)
+    # MCCS (no store of its own) adds Volt for every store
+    _sign_in(client, db, token="mccs-only", store_ids=())
+    client.put(f"/api/admin/products/{shoe}/variants", json={
+        "colors": [{"name": "White"}, {"name": "Black"}, {"name": "Volt", "hex": "#CEFF00"}], "sizes": ["9", "10"],
+    })
+    assert _status(db, shoe, "Volt", 1) == _status(db, shoe, "Volt", 2) == {"pending"}
+    # Shoppers don't see it yet, and the existing colors are untouched
+    assert all(color != "Volt" for color, _ in _names(client, shoe, 2))
+    assert _status(db, shoe, "White", 2) == {"active"}
+
+    # The Outlet Store sees it waiting, and approves it
+    _sign_in(client, db, role="store_admin", token="outlet-approver", store_ids=(2,))
+    entry, cursor = None, None
+    while entry is None:
+        page = client.get("/api/admin/inventory", params={
+            "store_id": 2, "entry_status": "active", "limit": 100, **({"cursor": cursor} if cursor else {}),
+        }).json()
+        entry = next((item for item in page["items"] if item["product_id"] == shoe), None)
+        cursor = page.get("next_cursor")
+        if entry is None and not cursor:
+            break
+    assert entry["pending_options"] == 2
+    volt_ids = [r["variant_id"] for r in client.get(f"/api/admin/inventory/2/products/{shoe}/variants").json()
+                if r["color"] == "Volt" and r["status"] == "pending"]
+    assert len(volt_ids) == 2
+    approved = client.put(f"/api/admin/inventory/2/products/{shoe}/variant-status",
+                          json={"variant_ids": volt_ids, "status": "active"})
+    assert approved.status_code == 200, approved.text
+    assert ("Volt", "9") in _names(client, shoe, 2)
+    # Still waiting at the Main Exchange
+    assert _status(db, shoe, "Volt", 1) == {"pending"}
+
+
+def test_the_owner_store_sells_its_own_new_color_at_once(client, db):
+    shoe = _shared_shoe(client, db)
+    _sign_in(client, db, role="store_admin", token="main-owner", store_ids=(1,))
+    saved = client.put(f"/api/admin/products/{shoe}/variants", json={
+        "colors": [{"name": "White"}, {"name": "Black"}, {"name": "Volt"}], "sizes": ["9", "10"],
+    })
+    assert saved.status_code == 200, saved.text
+    assert _status(db, shoe, "Volt", 1) == {"active"}
+    assert _status(db, shoe, "Volt", 2) == {"pending"}
+
+
+def test_a_stores_own_color_sells_at_once(client, db):
+    shoe = _shared_shoe(client, db)
+    _sign_in(client, db, role="store_admin", token="outlet-own", store_ids=(2,))
+    client.put(f"/api/admin/products/{shoe}/variants?store_id=2", json={"colors": [{"name": "Volt"}]})
+    assert _status(db, shoe, "Volt", 2) == {"active"}

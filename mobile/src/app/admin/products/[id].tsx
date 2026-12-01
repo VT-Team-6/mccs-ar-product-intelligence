@@ -313,7 +313,9 @@ export default function ProductScreen() {
             )}
 
             <ThemedView style={styles.actions}>
-              {canEdit && optionsFor(product.category).length > 0 && (
+              {/* The store that added it edits them for every store; another store's
+                  managers can add their own (the screen says which) */}
+              {(canEdit || hasPermission("manage_inventory")) && optionsFor(product.category).length > 0 && (
                 <ActionButton
                   label="Colors & sizes"
                   onPress={() =>

@@ -57,6 +57,7 @@ type StockRouteParams = {
   status?: InventoryStatus;
   lowStockAt?: string;
   buyerId?: string;
+  category?: string;
 };
 
 type ColorGroup = { color: string | null; hex: string | null; hex2: string | null; sizes: StoreVariant[] };
@@ -143,10 +144,17 @@ function EditStockForm({ params }: { params: StockRouteParams }) {
   }, [storeId, productId]);
   const pricesDiffer = new Set(variants.map((v) => variantPrice(v))).size > 1;
 
-  // Selling / discontinued for a color (all its sizes) or, without colors, one
-  // size. Saved right away, not with Save.
+  // Selling / discontinued for a color (all its sizes) or, for products whose
+  // sizes are different products (coffee, shampoo), one size. A shoe size is
+  // the same shoe, so a shoe without colors only has the product's own Status.
+  // Saved right away, not with Save.
   const canSetStatus = canManageInventory && !pending;
   const hasColors = variants.some((v) => v.color);
+  // Every size can be sold or not at this store (a shared size this store
+  // doesn't carry), on a small switch next to it
+  const sizeStatus = canSetStatus;
+  // New colors/sizes added for every store, waiting for this store
+  const waiting = variants.filter((v) => v.status === "pending");
   const [statusBusy, setStatusBusy] = useState<string | null>(null);
   const changeStatus = async (key: string, sizes: StoreVariant[], status: "active" | "discontinued") => {
     setStatusBusy(key);
@@ -166,6 +174,7 @@ function EditStockForm({ params }: { params: StockRouteParams }) {
     }
   };
   const isDiscontinued = (sizes: StoreVariant[]) => sizes.every((v) => v.status === "discontinued");
+  const isWaiting = (sizes: StoreVariant[]) => sizes.every((v) => v.status === "pending");
 
   // The "stock for all" box for each color, and filling it into that color's sizes
   const [colorStock, setColorStock] = useState<Record<string, string>>({});
@@ -393,11 +402,34 @@ function EditStockForm({ params }: { params: StockRouteParams }) {
               <ThemedText type="small" themeColor="textSecondary">
                 {`${variants.reduce((total, v) => total + Number(rows[v.variant_id]?.quantity || 0), 0)} in stock across ${variants.length}`}
               </ThemedText>
+              {/* New ones for every store: approve to start selling them here */}
+              {canSetStatus && waiting.length > 0 && (
+                <ThemedView type="backgroundElement" style={styles.waitingCard}>
+                  <ThemedText type="smallBold">
+                    {`${waiting.length} new ${waiting.length === 1 ? "size/color" : "sizes/colors"} to approve`}
+                  </ThemedText>
+                  <ThemedText type="small" themeColor="textSecondary">
+                    {`Added for every store: ${[...new Set(waiting.map((v) => v.color ?? v.size).filter(Boolean))].join(", ")}. Shoppers here don't see them until you approve.`}
+                  </ThemedText>
+                  <Pressable
+                    onPress={() => changeStatus("waiting", waiting, "active")}
+                    disabled={statusBusy !== null}
+                    accessibilityRole="button"
+                    style={({ pressed }) => [styles.approveAll, { backgroundColor: theme.background }, pressed && styles.dim]}
+                  >
+                    <ThemedText type="smallBold" style={{ color: Brand.blue }}>
+                      {statusBusy === "waiting" ? "Approving…" : "Approve all"}
+                    </ThemedText>
+                  </Pressable>
+                </ThemedView>
+              )}
+
               {/* Grouped by color, like the reorder screen: the color, a price
                   for all its sizes, then each size's stock and price */}
               {colorGroups(variants).map((group) => {
                 const key = group.color ?? "";
                 const colorOff = hasColors && isDiscontinued(group.sizes);
+                const colorNew = hasColors && isWaiting(group.sizes);
                 return (
                   <ThemedView key={key || "sizes"} type="backgroundElement" style={styles.colorCard}>
                     <View style={styles.colorHeader}>
@@ -405,9 +437,13 @@ function EditStockForm({ params }: { params: StockRouteParams }) {
                       <ThemedText type="smallBold" style={styles.variantName}>
                         {group.color ?? "Sizes"}
                       </ThemedText>
+                      {colorNew && (
+                        <ThemedText type="small" style={{ color: Brand.blue }}>New</ThemedText>
+                      )}
                       {canSetStatus && hasColors && (
                         <StatusSwitch
                           discontinued={colorOff}
+                          waiting={colorNew}
                           busy={statusBusy === `color-${key}`}
                           onChange={(status) => changeStatus(`color-${key}`, group.sizes, status)}
                         />
@@ -494,50 +530,56 @@ function EditStockForm({ params }: { params: StockRouteParams }) {
                       return (
                         <View
                           key={variant.variant_id}
-                          style={[
-                            styles.variantRow,
-                            { borderColor: theme.border },
-                            variant.status === "discontinued" && styles.dim,
-                          ]}
+                          style={[styles.variantRow, { borderColor: theme.border }]}
                         >
-                          <View style={styles.variantName}>
-                            <ThemedText type="smallBold" numberOfLines={1}>
-                              {variant.size ?? variant.label ?? "Standard"}
-                            </ThemedText>
-                            {variant.low_stock && (
-                              <ThemedText type="small" themeColor="danger" numberOfLines={1}>
-                                Low stock
+                          <View style={[styles.variantLine, variant.status === "discontinued" && styles.dim]}>
+                            <View style={styles.variantName}>
+                              <ThemedText type="smallBold" numberOfLines={1}>
+                                {variant.size ?? variant.label ?? "Standard"}
                               </ThemedText>
+                              {variant.status === "pending" ? (
+                                <ThemedText type="small" style={{ color: Brand.blue }} numberOfLines={1}>
+                                  New · approve to sell
+                                </ThemedText>
+                              ) : (
+                                variant.low_stock && (
+                                  <ThemedText type="small" themeColor="danger" numberOfLines={1}>
+                                    Low stock
+                                  </ThemedText>
+                                )
+                              )}
+                            </View>
+                            {canEditStock ? (
+                              <TextInput
+                                value={row.quantity}
+                                onChangeText={(text) => setRow({ quantity: text })}
+                                keyboardType="number-pad"
+                                accessibilityLabel={`${variant.label} stock`}
+                                style={[inputStyle, styles.variantQuantity, { backgroundColor: theme.background }]}
+                              />
+                            ) : (
+                              <ThemedText style={styles.variantQuantityLabel}>{row.quantity}</ThemedText>
                             )}
-                            {/* Without colors, each size is sold or discontinued on its own */}
-                            {canSetStatus && !hasColors && (
-                              <StatusSwitch
-                                discontinued={variant.status === "discontinued"}
-                                busy={statusBusy === `size-${variant.variant_id}`}
-                                onChange={(status) => changeStatus(`size-${variant.variant_id}`, [variant], status)}
+                            {canManageInventory && (
+                              <TextInput
+                                value={row.price}
+                                onChangeText={(text) => setRow({ price: text })}
+                                keyboardType="decimal-pad"
+                                placeholder="Price"
+                                placeholderTextColor={theme.textSecondary}
+                                accessibilityLabel={`${variant.label} price`}
+                                style={[inputStyle, styles.variantPrice, { backgroundColor: theme.background }]}
                               />
                             )}
                           </View>
-                          {canEditStock ? (
-                            <TextInput
-                              value={row.quantity}
-                              onChangeText={(text) => setRow({ quantity: text })}
-                              keyboardType="number-pad"
-                              accessibilityLabel={`${variant.label} stock`}
-                              style={[inputStyle, styles.variantQuantity, { backgroundColor: theme.background }]}
-                            />
-                          ) : (
-                            <ThemedText style={styles.variantQuantityLabel}>{row.quantity}</ThemedText>
-                          )}
-                          {canManageInventory && (
-                            <TextInput
-                              value={row.price}
-                              onChangeText={(text) => setRow({ price: text })}
-                              keyboardType="decimal-pad"
-                              placeholder="Price"
-                              placeholderTextColor={theme.textSecondary}
-                              accessibilityLabel={`${variant.label} price`}
-                              style={[inputStyle, styles.variantPrice, { backgroundColor: theme.background }]}
+                          {/* Sold or not at this store, under the size, as wide as the row */}
+                          {sizeStatus && (
+                            <StatusSwitch
+                              compact
+                              discontinued={variant.status === "discontinued"}
+                              waiting={variant.status === "pending"}
+                              busy={statusBusy === `size-${variant.variant_id}`}
+                              onChange={(status) => changeStatus(`size-${variant.variant_id}`, [variant], status)}
                             />
                           )}
                         </View>
@@ -674,29 +716,38 @@ function Button({ label, onPress, quiet = false }: { label: string; onPress: () 
 }
 
 // Selling / Discontinued: the picked side is filled navy
+// waiting: new and not approved yet, so neither side is picked; Selling approves it.
+// compact: the thin one under each size, stretched across the row
 function StatusSwitch({
   discontinued,
+  waiting = false,
+  compact = false,
   busy,
   onChange,
 }: {
   discontinued: boolean;
+  waiting?: boolean;
+  compact?: boolean;
   busy: boolean;
   onChange: (status: "active" | "discontinued") => void;
 }) {
   const theme = useTheme();
   return (
-    <View style={[styles.statusSwitch, { borderColor: theme.border }, busy && styles.dim]}>
+    <View style={[styles.statusSwitch, compact && styles.statusSwitchWide, { borderColor: theme.border }, busy && styles.dim]}>
       {(["active", "discontinued"] as const).map((status) => {
-        const on = (status === "discontinued") === discontinued;
+        const on = !waiting && (status === "discontinued") === discontinued;
         return (
           <Pressable
             key={status}
             onPress={() => !on && !busy && onChange(status)}
             accessibilityRole="radio"
             accessibilityState={{ selected: on }}
-            style={[styles.statusSide, on && { backgroundColor: Brand.navy }]}
+            style={[styles.statusSide, compact && styles.statusSideCompact, on && { backgroundColor: Brand.navy }]}
           >
-            <ThemedText type="small" style={on ? styles.statusOn : { color: theme.textSecondary }}>
+            <ThemedText
+              type="small"
+              style={[on ? styles.statusOn : { color: theme.textSecondary }, compact && styles.statusTextCompact]}
+            >
               {status === "active" ? "Selling" : "Discontinued"}
             </ThemedText>
           </Pressable>
@@ -756,11 +807,36 @@ const styles = StyleSheet.create({
     opacity: 0.4,
   },
   variantRow: {
+    gap: Spacing.two,
+    paddingVertical: Spacing.two,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  variantLine: {
     flexDirection: "row",
     alignItems: "center",
     gap: Spacing.two,
-    paddingVertical: Spacing.one,
-    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  statusSwitchWide: {
+    alignSelf: "stretch",
+  },
+  statusSideCompact: {
+    flex: 1,
+    alignItems: "center",
+    paddingVertical: 4,
+  },
+  statusTextCompact: {
+    fontSize: 12,
+    lineHeight: 16,
+  },
+  waitingCard: {
+    padding: Spacing.three,
+    borderRadius: Radius.medium,
+    gap: Spacing.two,
+  },
+  approveAll: {
+    alignItems: "center",
+    paddingVertical: Spacing.two,
+    borderRadius: Radius.small,
   },
   variantName: {
     flex: 1,

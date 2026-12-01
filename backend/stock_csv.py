@@ -38,7 +38,7 @@ def export_csv(conn: Connection, store_id: int) -> str:
     rows = conn.execute(
         "SELECT v.sku, i.product_id, p.name, p.brand, v.color, v.size, vs.quantity"
         " FROM inventory i JOIN products p ON p.product_id = i.product_id"
-        " JOIN product_variants v ON v.product_id = i.product_id"
+        " JOIN product_variants v ON v.product_id = i.product_id AND (v.store_id IS NULL OR v.store_id = i.store_id)"
         " LEFT JOIN variant_stock vs ON vs.variant_id = v.variant_id AND vs.store_id = i.store_id"
         " WHERE i.store_id = %s AND i.status = 'active' AND p.deleted_at IS NULL"
         " ORDER BY lower(p.name), i.product_id, v.color_order, v.size_order, v.variant_id",
@@ -113,7 +113,7 @@ def preview(conn: Connection, store_id: int, text: str, *, lock_inventory: bool 
         " v.color, v.size,"
         " COALESCE(vs.quantity, 0) AS quantity, COALESCE(vs.low_stock_threshold, i.low_stock_threshold) AS low_stock_threshold"
         " FROM inventory i JOIN products p ON p.product_id = i.product_id"
-        " JOIN product_variants v ON v.product_id = i.product_id"
+        " JOIN product_variants v ON v.product_id = i.product_id AND (v.store_id IS NULL OR v.store_id = i.store_id)"
         " LEFT JOIN variant_stock vs ON vs.variant_id = v.variant_id AND vs.store_id = i.store_id"
         " WHERE i.store_id = %s AND i.status = 'active' AND p.deleted_at IS NULL" + lock,
         (store_id,),

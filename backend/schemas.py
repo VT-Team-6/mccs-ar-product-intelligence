@@ -362,6 +362,8 @@ class StaffStoreStockEntry(StoreStockEntry):
     low_variant_count: int = 0
     # How many colors/sizes have their own low-stock level
     custom_level_count: int = 0
+    # New colors/sizes for every store, waiting for this store to approve
+    pending_options: int = 0
 
 
 class StaffStoreStock(BaseModel):
@@ -824,6 +826,8 @@ class Variant(BaseModel):
     quantity: int | None = None
     price: Decimal | None = None
     in_stock: bool = False
+    # Set for a color/size that's only at this store; None for every store
+    store_id: int | None = None
 
 
 class StoreVariant(Variant):
@@ -834,8 +838,8 @@ class StoreVariant(Variant):
     # The level this color/size uses, and its own level (None = the product's)
     low_stock_threshold: int
     own_low_stock_threshold: int | None = None
-    # selling ("active") or discontinued at this store
-    status: Literal["active", "discontinued"] = "active"
+    # selling ("active"), discontinued, or new and waiting for approval at this store
+    status: Literal["active", "discontinued", "pending"] = "active"
 
 
 class VariantColor(BaseModel):
