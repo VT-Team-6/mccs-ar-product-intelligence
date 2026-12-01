@@ -95,6 +95,33 @@ def read_list(
         except shopping_lists.ShoppingListError as error:
             raise _http_error(error) from error
 
+@router.patch("/{list_id}")
+def rename_list(
+    list_id: int,
+    body: CreateShoppingList,
+    user=Depends(auth.require_authenticated_user),
+):
+    """Rename one of the customer's lists."""
+    with get_connection() as conn:
+        try:
+            return shopping_lists.rename_list(conn, user["user_id"], list_id, body.name)
+        except shopping_lists.ShoppingListError as error:
+            raise _http_error(error) from error
+
+
+@router.delete("/{list_id}")
+def delete_list(
+    list_id: int,
+    user=Depends(auth.require_authenticated_user),
+):
+    """Delete one of the customer's lists and everything on it."""
+    with get_connection() as conn:
+        try:
+            return shopping_lists.delete_list(conn, user["user_id"], list_id)
+        except shopping_lists.ShoppingListError as error:
+            raise _http_error(error) from error
+
+
 @router.put("/{list_id}/activate")
 def activate_list(
     list_id: int,
