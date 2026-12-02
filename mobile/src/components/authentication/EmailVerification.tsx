@@ -2,11 +2,11 @@ import { useState } from "react";
 import {
   ActivityIndicator,
   Pressable,
-  StyleSheet,
   Text,
   View,
 } from "react-native";
 import { resendSignUpCode } from "aws-amplify/auth";
+import { authStyles } from "@/components/authentication/auth-styles";
 
 type VerifyProps = {
   email: string;
@@ -63,7 +63,7 @@ export default function EmailVerification({
           disabled={loading}
         >
           {loading ? (
-            <ActivityIndicator />
+            <ActivityIndicator color="#ffffff" />
           ) : (
             <Text style={styles.primaryButtonText}>
               Resend verification email
@@ -79,86 +79,5 @@ export default function EmailVerification({
   );
 }
 
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    justifyContent: "center",
-    paddingHorizontal: 24,
-    backgroundColor: "#f8f8f8",
-  },
-
-  card: {
-    width: "100%",
-    maxWidth: 420,
-    alignSelf: "center",
-  },
-
-  title: {
-    fontSize: 22,
-    fontWeight: "700",
-    textAlign: "center",
-    marginBottom: 16,
-    color: "#181818",
-  },
-
-  description: {
-    fontSize: 13,
-    textAlign: "center",
-    color: "#666666",
-    marginBottom: 8,
-  },
-
-  email: {
-    fontSize: 14,
-    fontWeight: "600",
-    textAlign: "center",
-    color: "#222222",
-    marginBottom: 18,
-  },
-
-  success: {
-    fontSize: 12,
-    textAlign: "center",
-    color: "#2f6f3e",
-    marginBottom: 12,
-  },
-
-  error: {
-    fontSize: 12,
-    textAlign: "center",
-    color: "#b00020",
-    marginBottom: 12,
-  },
-
-  primaryButton: {
-    height: 44,
-    borderRadius: 5,
-    backgroundColor: "#111111",
-    alignItems: "center",
-    justifyContent: "center",
-    marginTop: 10,
-  },
-
-  primaryButtonText: {
-    color: "#ffffff",
-    fontSize: 14,
-    fontWeight: "600",
-  },
-
-  secondaryButton: {
-    height: 44,
-    alignItems: "center",
-    justifyContent: "center",
-    marginTop: 8,
-  },
-
-  secondaryButtonText: {
-    color: "#333333",
-    fontSize: 13,
-    fontWeight: "500",
-  },
-
-  disabled: {
-    opacity: 0.6,
-  },
-});
+// Shared with the other sign-in screens (auth-styles.ts)
+const styles = authStyles;

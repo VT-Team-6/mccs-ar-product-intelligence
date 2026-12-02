@@ -17,7 +17,7 @@ import { SymbolView } from "expo-symbols";
 import { AskChestyButton } from "@/components/ask-chesty-button";
 import { ThemedText } from "@/components/themed-text";
 import { SEARCH_BAR_HEIGHT, SEARCH_BAR_TOP } from "@/constants/search";
-import { Brand, MaxContentWidth, Spacing, type ThemeColor } from "@/constants/theme";
+import { Brand, MaxContentWidth, Radius, Spacing, type ThemeColor } from "@/constants/theme";
 import { useTheme } from "@/hooks/use-theme";
 import { useStore } from "@/store/StoreContext";
 import SignoutButton from "@/components/authentication/SignoutButton";
@@ -188,6 +188,31 @@ export default function HomeScreen() {
           </View>
         </View>
 
+        {/* The three main things to do, one tap each, so Home is never blank */}
+        <View style={styles.quickRow}>
+          <QuickAction label="Scan" hint="QR code" onPress={() => go("/scan" as Href)}>
+            <SymbolView
+              name={{ ios: "qrcode.viewfinder", android: "qr_code_scanner", web: "qr_code_scanner" }}
+              size={26}
+              tintColor={Brand.red}
+            />
+          </QuickAction>
+          <QuickAction label="Ask Chesty" hint="Describe it" onPress={() => go("/advanced-search" as Href)}>
+            <Image
+              source={require("@/assets/images/chesty.png")}
+              style={styles.quickChesty}
+              resizeMode="contain"
+            />
+          </QuickAction>
+          <QuickAction label="My list" hint="Shopping list" onPress={() => go("/products/shopping-list" as Href)}>
+            <SymbolView
+              name={{ ios: "checklist", android: "checklist", web: "checklist" }}
+              size={26}
+              tintColor={Brand.navy}
+            />
+          </QuickAction>
+        </View>
+
         {/* Straight into shopping mode, or make a list first */}
         <ShoppingListShortcut />
 
@@ -303,13 +328,26 @@ function createStyles(theme: Record<ThemeColor, string>) {
       gap: Spacing.three,
     },
 
+    // White with a thin border, like every other card (UI_STANDARDS.md)
     chestyCard: {
       flexDirection: "row",
       alignItems: "center",
       gap: Spacing.three,
-      backgroundColor: theme.backgroundElement,
+      backgroundColor: theme.card,
+      borderWidth: 1,
+      borderColor: theme.border,
       borderRadius: 16,
       padding: Spacing.three,
+    },
+
+    quickRow: {
+      flexDirection: "row",
+      gap: Spacing.two,
+    },
+
+    quickChesty: {
+      width: 30,
+      height: 30,
     },
 
     chestyImage: {
@@ -377,3 +415,56 @@ function createStyles(theme: Record<ThemeColor, string>) {
     },
   });
 }
+
+// One of the three shortcut tiles on Home: an icon, a label and a short hint
+function QuickAction({
+  label,
+  hint,
+  onPress,
+  children,
+}: {
+  label: string;
+  hint: string;
+  onPress: () => void;
+  children: React.ReactNode;
+}) {
+  const theme = useTheme();
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      style={({ pressed }) => [
+        quickStyles.tile,
+        { backgroundColor: theme.card, borderColor: theme.border },
+        pressed && quickStyles.pressed,
+      ]}
+    >
+      {children}
+      <ThemedText type="smallBold" style={quickStyles.label}>
+        {label}
+      </ThemedText>
+      <ThemedText type="small" themeColor="textSecondary" style={quickStyles.label}>
+        {hint}
+      </ThemedText>
+    </Pressable>
+  );
+}
+
+const quickStyles = StyleSheet.create({
+  tile: {
+    flex: 1,
+    alignItems: "center",
+    gap: 2,
+    paddingVertical: Spacing.three,
+    paddingHorizontal: Spacing.two,
+    borderRadius: Radius.medium,
+    borderWidth: 1,
+  },
+  label: {
+    textAlign: "center",
+  },
+  pressed: {
+    opacity: 0.7,
+  },
+});

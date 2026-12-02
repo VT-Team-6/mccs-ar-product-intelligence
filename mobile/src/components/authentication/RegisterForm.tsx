@@ -1,14 +1,15 @@
 import { useState } from "react";
 import {
   ActivityIndicator,
+  Image,
   Pressable,
-  StyleSheet,
   Text,
   TextInput,
   View,
 } from "react-native";
 
 import { signUp } from "aws-amplify/auth";
+import { authStyles } from "@/components/authentication/auth-styles";
 
 type RegisterProps = {
   onBackToLogin: () => void;
@@ -58,7 +59,11 @@ export default function RegisterForm({
   return (
     <View style={styles.card}>
       <View style={styles.logoPlaceholder}>
-        <Text style={styles.logoText}>LOGO</Text>
+        <Image
+          source={require("@/assets/images/chesty.png")}
+          style={styles.logoImage}
+          accessibilityLabel="Chesty"
+        />
       </View>
 
       <Text style={styles.title}>Create your account</Text>
@@ -107,7 +112,7 @@ export default function RegisterForm({
         disabled={loading}
       >
         {loading ? (
-          <ActivityIndicator />
+          <ActivityIndicator color="#ffffff" />
         ) : (
           <Text style={styles.primaryButtonText}>Create account</Text>
         )}
@@ -124,100 +129,5 @@ export default function RegisterForm({
   );
 }
 
-const styles = StyleSheet.create({
-  card: {
-    width: "100%",
-    maxWidth: 420,
-    alignSelf: "center",
-  },
-
-  logoPlaceholder: {
-    width: 52,
-    height: 52,
-    borderRadius: 10,
-    backgroundColor: "#eeeeee",
-    alignItems: "center",
-    justifyContent: "center",
-    alignSelf: "center",
-    marginBottom: 12,
-  },
-
-  logoText: {
-    fontSize: 10,
-    color: "#999999",
-  },
-
-  title: {
-    fontSize: 20,
-    fontWeight: "700",
-    textAlign: "center",
-    color: "#181818",
-  },
-
-  subtitle: {
-    marginTop: 4,
-    marginBottom: 24,
-    fontSize: 12,
-    textAlign: "center",
-    color: "#777777",
-  },
-
-  label: {
-    fontSize: 11,
-    color: "#555555",
-    marginBottom: 5,
-  },
-
-  input: {
-    height: 42,
-    borderWidth: 1,
-    borderColor: "#cccccc",
-    borderRadius: 5,
-    backgroundColor: "#ffffff",
-    paddingHorizontal: 12,
-    marginBottom: 12,
-    fontSize: 14,
-    color: "#181818",
-  },
-
-  error: {
-    fontSize: 12,
-    color: "#b00020",
-    marginBottom: 10,
-  },
-
-  primaryButton: {
-    height: 44,
-    borderRadius: 5,
-    backgroundColor: "#111111",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-
-  disabledButton: {
-    opacity: 0.6,
-  },
-
-  primaryButtonText: {
-    color: "#ffffff",
-    fontSize: 14,
-    fontWeight: "600",
-  },
-
-  switchContainer: {
-    flexDirection: "row",
-    justifyContent: "center",
-    marginTop: 12,
-  },
-
-  switchText: {
-    fontSize: 11,
-    color: "#777777",
-  },
-
-  switchLink: {
-    fontSize: 11,
-    fontWeight: "600",
-    color: "#222222",
-  },
-});
+// Shared with the other sign-in screens (auth-styles.ts)
+const styles = authStyles;

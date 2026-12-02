@@ -14,7 +14,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useAuth } from "@/auth/AuthContext";
-import { Brand, Radius, Spacing } from "@/constants/theme";
+import { Brand, MaxContentWidth, Radius, Spacing } from "@/constants/theme";
 import { useStore } from "@/store/StoreContext";
 import { lookUpScannedCode } from "@/utils/scanned-product";
 
@@ -138,6 +138,8 @@ export default function ScanScreen() {
 
       {/* Instructions sheet */}
       <View style={[styles.sheet, { paddingBottom: insets.bottom + Spacing.four }]}>
+        {/* Same width as the rest of the app, so it isn't stretched on a wide window */}
+        <View style={styles.sheetInner}>
         <View style={styles.sheetTop}>
           <Text style={styles.sheetTitle}>Scan QR code</Text>
           <Pressable
@@ -176,6 +178,7 @@ export default function ScanScreen() {
             Point your camera at a product's QR code. It scans on its own, or tap the button.
           </Text>
         )}
+        </View>
       </View>
     </View>
   );
@@ -253,7 +256,13 @@ const styles = StyleSheet.create({
     lineHeight: 21,
   },
   problem: {
-    color: "#FF8A8A",
+    color: Brand.dangerOnDark,
+  },
+  sheetInner: {
+    width: "100%",
+    maxWidth: MaxContentWidth,
+    alignSelf: "center",
+    gap: Spacing.two,
   },
   close: {
     width: 40,
@@ -266,12 +275,15 @@ const styles = StyleSheet.create({
   closePressed: {
     opacity: 0.6,
   },
+  // Full width, the same height as the other main buttons (AppButton)
   allow: {
-    alignSelf: "flex-start",
+    alignSelf: "stretch",
+    alignItems: "center",
+    justifyContent: "center",
+    minHeight: 50,
     marginTop: Spacing.one,
-    paddingVertical: Spacing.two,
     paddingHorizontal: Spacing.four,
-    borderRadius: Radius.pill,
+    borderRadius: Radius.medium,
     backgroundColor: Brand.red,
   },
   allowText: {

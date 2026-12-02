@@ -11,7 +11,7 @@ import {
 import { ThemedText } from "@/components/themed-text";
 import { ThemedView } from "@/components/themed-view";
 import { ScreenHeader } from "@/components/ui/screen-header";
-import { MaxContentWidth, Spacing } from "@/constants/theme";
+import { Brand, MaxContentWidth, Spacing } from "@/constants/theme";
 import { useTheme } from "@/hooks/use-theme";
 import { confirmAction } from "@/utils/confirm";
 
@@ -34,11 +34,14 @@ function Action({ label, onPress, disabled = false, selected = false, variant = 
     <Pressable accessibilityRole="button" accessibilityState={{ disabled, selected }}
       disabled={disabled} onPress={onPress}
       style={({ pressed }) => [styles.action, {
-        backgroundColor: variant === "primary" ? theme.text
-          : variant === "ghost" ? "transparent" : theme.backgroundElement,
+        // Brand buttons: red for the main action, white with a border for the rest
+        backgroundColor: variant === "primary" ? Brand.red
+          : variant === "ghost" ? "transparent" : theme.card,
+        borderWidth: variant === "primary" || variant === "ghost" ? 0 : 1,
+        borderColor: variant === "danger" ? theme.danger : theme.border,
       }, (disabled || pressed) && styles.dim]}>
       <ThemedText type="smallBold" style={{
-        color: variant === "primary" ? theme.background : variant === "danger" ? "#D93443" : theme.text,
+        color: variant === "primary" ? "#ffffff" : variant === "danger" ? theme.danger : theme.text,
       }}>{label}</ThemedText>
     </Pressable>
   );

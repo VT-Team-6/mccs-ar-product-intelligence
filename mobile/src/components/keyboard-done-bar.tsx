@@ -12,13 +12,13 @@ import {
 
 import { ThemedText } from "@/components/themed-text";
 import { ThemedView } from "@/components/themed-view";
-import { Spacing } from "@/constants/theme";
+import { Brand, Spacing } from "@/constants/theme";
 
 // Room the bar itself takes above the keyboard
 const BAR_SPACE = 64;
 
-// Same blue as the system cursor
-const CURSOR_COLOR = "#3c87f7";
+// MCCS navy, the app's link color
+const CURSOR_COLOR = Brand.navy;
 
 // A blinking cursor. Changing `restartKey` (the typed value) keeps it solid
 // while typing, like the real one.

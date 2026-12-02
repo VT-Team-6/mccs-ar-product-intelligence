@@ -15,7 +15,7 @@ import { getMessages, type Message } from "@/api/reorders";
 import { useAuth } from "@/auth/AuthContext";
 import { ThemedText } from "@/components/themed-text";
 import { ThemedView } from "@/components/themed-view";
-import { MaxContentWidth, Spacing } from "@/constants/theme";
+import { Brand, MaxContentWidth, Spacing } from "@/constants/theme";
 
 // How often to check for new notifications while the app is open
 const CHECK_EVERY_MS = 20_000;
@@ -214,7 +214,8 @@ const styles = StyleSheet.create({
     width: 10,
     height: 10,
     borderRadius: 5,
-    backgroundColor: "#3c87f7",
+    // Brand red, like the stripe under the header
+    backgroundColor: Brand.red,
   },
   text: {
     flex: 1,

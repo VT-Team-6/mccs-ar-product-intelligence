@@ -564,7 +564,7 @@ const styles = StyleSheet.create({
   },
   // A light red that reads well on navy in both modes
   onNavyWarning: {
-    color: '#FF8A8A',
+    color: Brand.dangerOnDark,
   },
   compareToolbarRow: {
     flexDirection: 'row',

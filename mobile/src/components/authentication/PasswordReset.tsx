@@ -3,11 +3,11 @@ import { useState } from "react";
 import {
   ActivityIndicator,
   Pressable,
-  StyleSheet,
   Text,
   TextInput,
   View,
 } from "react-native";
+import { authStyles } from "@/components/authentication/auth-styles";
 
 type PasswordResetProps = {
   onBack: () => void;
@@ -132,7 +132,7 @@ export default function PasswordReset({ onBack }: PasswordResetProps) {
           disabled={loading}
         >
           {loading ? (
-            <ActivityIndicator />
+            <ActivityIndicator color="#ffffff" />
           ) : (
             <Text style={styles.primaryButtonText}>Reset password</Text>
           )}
@@ -173,7 +173,7 @@ export default function PasswordReset({ onBack }: PasswordResetProps) {
         disabled={loading}
       >
         {loading ? (
-          <ActivityIndicator />
+          <ActivityIndicator color="#ffffff" />
         ) : (
           <Text style={styles.primaryButtonText}>Send reset code</Text>
         )}
@@ -186,94 +186,5 @@ export default function PasswordReset({ onBack }: PasswordResetProps) {
   );
 }
 
-const styles = StyleSheet.create({
-  card: {
-    width: "100%",
-    maxWidth: 420,
-    alignSelf: "center",
-
-    backgroundColor: "#f7f7f7",
-    paddingHorizontal: 24,
-    paddingTop: 32,
-    paddingBottom: 16,
-  },
-
-  title: {
-    fontSize: 20,
-    fontWeight: "700",
-    textAlign: "center",
-    color: "#171717",
-
-    marginBottom: 4,
-  },
-
-  subtitle: {
-    fontSize: 11,
-    textAlign: "center",
-    color: "#777777",
-
-    marginBottom: 24,
-  },
-
-  label: {
-    fontSize: 10,
-    color: "#666666",
-
-    marginBottom: 4,
-  },
-
-  input: {
-    height: 42,
-
-    borderWidth: 1,
-    borderColor: "#cccccc",
-    borderRadius: 5,
-
-    backgroundColor: "#ffffff",
-    color: "#181818",
-
-    paddingHorizontal: 12,
-
-    fontSize: 13,
-
-    marginBottom: 12,
-  },
-
-  error: {
-    fontSize: 11,
-    color: "#b00020",
-
-    marginBottom: 10,
-  },
-
-  primaryButton: {
-    height: 44,
-
-    borderRadius: 5,
-    backgroundColor: "#171717",
-
-    alignItems: "center",
-    justifyContent: "center",
-
-    marginTop: 2,
-  },
-
-  disabledButton: {
-    opacity: 0.6,
-  },
-
-  primaryButtonText: {
-    color: "#ffffff",
-    fontSize: 13,
-    fontWeight: "600",
-  },
-
-  backText: {
-    marginTop: 12,
-
-    textAlign: "center",
-    fontSize: 10,
-    fontWeight: "500",
-    color: "#555555",
-  },
-});
+// Shared with the other sign-in screens (auth-styles.ts)
+const styles = authStyles;
