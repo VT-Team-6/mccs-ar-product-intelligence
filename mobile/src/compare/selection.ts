@@ -3,7 +3,7 @@
 // History gets its "select to compare" controls.
 
 export const MIN_COMPARE = 2;
-export const MAX_COMPARE = 4;
+export const MAX_COMPARE = 5;
 
 export type CompareSelection = {
   // Valid product ids, in the order they were picked, with repeats removed

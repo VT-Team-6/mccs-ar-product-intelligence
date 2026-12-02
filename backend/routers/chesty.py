@@ -637,7 +637,7 @@ def _do_action(kind: str, asked: dict, context: dict, user_id: int | None, store
 
 
 def _compare(product_ids: list[int], context: dict, store_id: int | None, user_id: int | None) -> dict:
-    """Compares 2 to 4 products in the chat: the best pick for the shopper, and each one's top pro and con."""
+    """Compares 2 to 5 products in the chat: the best pick for the shopper, and each one's top pro and con."""
     if len(product_ids) < 2:
         return {
             "intent": "compare",
@@ -645,7 +645,7 @@ def _compare(product_ids: list[int], context: dict, store_id: int | None, user_i
             "context": context,
         }
     engine = get_engine()
-    product_ids = [pid for pid in product_ids if pid in engine.index][:4]
+    product_ids = [pid for pid in product_ids if pid in engine.index][:5]
     with get_connection() as conn:
         resolved = store_selection.resolve_store_id(conn, user_id, store_id)
         rows = {

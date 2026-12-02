@@ -319,7 +319,7 @@ def products_to_compare(message: str, context: dict) -> list[int]:
     spots = [int(n) - 1 for n in re.findall(r"(?<![\w$.])#?([1-9])(?![\w.%])", lower)]
     numbered = list(dict.fromkeys(last[i] for i in spots if i < len(last)))
     if len(numbered) >= 2:
-        return numbered[:4]
+        return numbered[:5]
     # Each part of the message may name one product
     parts = re.split(r"\band\b|\bvs\.?\b|\bversus\b|,|\bwith\b|\bto\b|\bor\b", lower)
     no_focus = {**context, "focus_id": None}
@@ -333,7 +333,7 @@ def products_to_compare(message: str, context: dict) -> list[int]:
     if len(picked) == 1 and context.get("focus_id") and context["focus_id"] not in picked and _THIS.search(lower):
         picked.insert(0, context["focus_id"])
     if len(picked) >= 2:
-        return picked[:4]
+        return picked[:5]
     if re.search(r"\b(both|them|these|those|all)\b", lower) or re.fullmatch(r"\s*compare\s*", lower):
         best = [pid for pid in last][:3]
         return best if len(best) >= 2 else []

@@ -307,12 +307,23 @@ class RecommendationEngine:
                 if self.categories[i] in allowed or self.categories[i] is None
             }
         excluded = set(exclude_ids or [])
+        # Kids' and adult shoes aren't alternatives to each other: a men's or
+        # women's shoe gets no kids' picks, and a kids' shoe only kids' picks.
+        # Men's and women's still mix, since unisex shoes are listed as men's.
+        # Asking for a fit in the text ("for kids") decides instead.
+        age_group = None
+        if product_id is not None and not (parsed and parsed.fit):
+            source_fit = self.products[self.index[product_id]].get("fit")
+            if source_fit:
+                age_group = source_fit == "kids"
         candidates = np.array([
             i for i, pid in enumerate(self.ids)
             if pid != product_id and pid not in excluded
             and (not allowed or self.categories[i] in allowed
                  or (uncategorized_ok and self.categories[i] is None))
             and (store_stock is None or pid in store_stock)
+            and (age_group is None or not self.products[i].get("fit")
+                 or (self.products[i]["fit"] == "kids") == age_group)
             and self._within_limits(i, parsed, prices)
             and (not named_types or self.types[i] in named_types)
             and self._option_match(i, parsed, options) is not None

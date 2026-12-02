@@ -1,6 +1,6 @@
 import { useLocalSearchParams, useRouter, type Href } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Keyboard, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import {
@@ -84,7 +84,7 @@ export default function ShopperProductScreen() {
   const [variantsReady, setVariantsReady] = useState(false);
   // The color/size last added to History on this visit
   const recordedOption = useRef<string | null>(null);
-  // True once "Continue to analysis, recommendations & reviews" is pressed
+  // True once "Analysis & Recommendations" is pressed
   const [showMore, setShowMore] = useState(false);
   const scrollRef = useRef<ScrollView>(null);
   // Where the questions/results start on the page, so we can scroll them to the top
@@ -323,6 +323,39 @@ export default function ShopperProductScreen() {
     setTimeout(() => scrollRef.current?.scrollTo({ y: panelY.current, animated: true }), 150);
   };
 
+  // Typing in "What are you looking for?" scrolls that question to the top of
+  // the screen, so the box stays above the keyboard.
+  const recommendY = useRef(0);
+  const textY = useRef<number | null>(null);
+  const scrollToText = () => {
+    if (textY.current == null) return;
+    scrollRef.current?.scrollTo({ y: Math.max(textY.current, 0), animated: true });
+  };
+  const showTextAboveKeyboard = (questionY: number) => {
+    textY.current = panelY.current + recommendY.current + questionY - Spacing.three;
+    setTimeout(scrollToText, Platform.OS === 'ios' ? 50 : 300);
+  };
+  // Android doesn't shrink the page for the keyboard, so the questions at the
+  // bottom couldn't scroll up past it. Room the keyboard's height is added
+  // below the page while it's up, then the question is scrolled up.
+  // iPhone does this itself (automaticallyAdjustKeyboardInsets).
+  const [androidKeyboard, setAndroidKeyboard] = useState(0);
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+    const shown = Keyboard.addListener('keyboardDidShow', (event) => {
+      setAndroidKeyboard(event.endCoordinates.height);
+      setTimeout(scrollToText, 50);
+    });
+    const hidden = Keyboard.addListener('keyboardDidHide', () => {
+      setAndroidKeyboard(0);
+      textY.current = null;
+    });
+    return () => {
+      shown.remove();
+      hidden.remove();
+    };
+  }, []);
+
   // Opens a recommended product on its own details page. Back returns here, results intact.
   // "from" keeps Back working after a web refresh too (see UI_STANDARDS.md).
   const openProduct = (picked: Product, option?: MatchedOption) => {
@@ -343,10 +376,13 @@ export default function ShopperProductScreen() {
         {product && loadedId === Number(id) && (
           <ScrollView
             ref={scrollRef}
+            keyboardShouldPersistTaps="handled"
+            // iPhone: room to scroll the questions above the keyboard
+            automaticallyAdjustKeyboardInsets
             // Reaches the screen's edges so the scroll bar sits at the far right;
             // the content keeps the page's side padding
             style={styles.edgeToEdge}
-            contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + Spacing.two }]}>
+            contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + Spacing.two + androidKeyboard }]}>
             <ProductImageGallery imageUrls={galleryImages} productName={product.name} />
 
             <ThemedView style={styles.section}>
@@ -477,15 +513,22 @@ export default function ShopperProductScreen() {
               {showMore ? (
                 <>
                   {/* AI analysis */}
-                  <View onLayout={(event) => (panelY.current = event.nativeEvent.layout.y)}>
+                  <View
+                    // Same space between the analysis and the questions as between the sections above
+                    style={styles.morePanels}
+                    onLayout={(event) => (panelY.current = event.nativeEvent.layout.y)}>
                     <AIAnalysisPanel productId={product.product_id} />
                     
-                    <RecommendationPanel
-                      productId={product.product_id}
-                      category={product.category}
-                      onOpenProduct={openProduct}
-                      onStepChange={scrollToPanel}
-                    />
+                    <View onLayout={(event) => (recommendY.current = event.nativeEvent.layout.y)}>
+                      <RecommendationPanel
+                        productId={product.product_id}
+                        category={product.category}
+                        onOpenProduct={openProduct}
+                        onStepChange={scrollToPanel}
+                        current={{ color, size }}
+                        onTextFocus={showTextAboveKeyboard}
+                      />
+                    </View>
                   </View>
                 </>
             ) : (
@@ -497,7 +540,7 @@ export default function ShopperProductScreen() {
                 accessibilityRole="button"
                 style={({ pressed }) => [styles.moreButton, pressed && styles.pressed]}>
                 <ThemedText type="smallBold" style={styles.moreText}>
-                  Continue to analysis, recommendations & reviews
+                  Analysis & Recommendations
                 </ThemedText>
               </Pressable>
             )}
@@ -572,6 +615,9 @@ const styles = StyleSheet.create({
   },
   section: {
     gap: Spacing.one,
+  },
+  morePanels: {
+    gap: Spacing.three,
   },
   name: {
     fontSize: 26,
