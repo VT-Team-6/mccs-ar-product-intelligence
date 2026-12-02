@@ -53,7 +53,10 @@ def db(db_url):
     with psycopg.connect(
         db_url, autocommit=True, row_factory=psycopg.rows.dict_row
     ) as conn:
-        conn.execute("TRUNCATE users RESTART IDENTITY CASCADE")
+        # DELETE, not TRUNCATE ... CASCADE: inventory.buyer_user_id points at
+        # users, so a cascading truncate would also empty the seeded inventory
+        # that the scan tests price against. DELETE just sets it to NULL.
+        conn.execute("DELETE FROM users")
         yield conn
 
 
