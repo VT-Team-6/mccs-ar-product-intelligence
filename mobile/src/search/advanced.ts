@@ -49,5 +49,11 @@ export function describeUnderstood(understood: UnderstoodRequest | null | undefi
   labels.push(...understood.brands);
   labels.push(...understood.product_types);
   labels.push(...understood.requirements.map((r) => r.charAt(0).toUpperCase() + r.slice(1)));
+  // "Navy", "Size 10", "Women's"
+  const title = (word: string) => word.replace(/\b\w/g, (c) => c.toUpperCase());
+  // Two-tone colors come as "black+white": shown as "Black/White"
+  labels.push(...(understood.colors ?? []).map((color) => title(color.replace(/\+/g, '/'))));
+  if (understood.size) labels.push(/^\d+(\.\d+)?$/.test(understood.size) ? `Size ${understood.size}` : understood.size);
+  if (understood.fit) labels.push({ mens: "Men's", womens: "Women's", kids: "Kids'" }[understood.fit] ?? understood.fit);
   return labels;
 }

@@ -2,6 +2,8 @@
 
 from psycopg import Connection
 
+import store_selection
+
 class ShoppingListError(Exception):
     def __init__(self, detail: str, status: int = 400):
         super().__init__(detail)
@@ -28,9 +30,9 @@ def list_lists(conn: Connection, user_id: int) -> list[dict]:
         """
         SELECT l.shopping_list_id, l.name, l.is_active,
                l.created_at, l.updated_at,
-               COUNT(i.shopping_list_item_id)::int AS total_items,
-               COUNT(i.shopping_list_item_id)
-                   FILTER (WHERE i.is_completed)::int AS completed_items
+               -- Counted by quantity: 5 of the same shampoo are 5 items
+               COALESCE(SUM(i.quantity), 0)::int AS total_items,
+               COALESCE(SUM(i.quantity) FILTER (WHERE i.is_completed), 0)::int AS completed_items
         FROM shopping_lists l
         LEFT JOIN shopping_list_items i
             ON i.shopping_list_id = l.shopping_list_id
@@ -43,27 +45,72 @@ def list_lists(conn: Connection, user_id: int) -> list[dict]:
     ).fetchall()
 
 def get_list(conn: Connection, user_id: int, list_id: int) -> dict:
-    """One owned list and its products, including completion statuses."""
+    """One owned list and its products, including completion statuses.
+
+    Each item is priced at the shopper's selected store: the exact size/color's
+    price, else the lowest price of the picked color (or of the product), with
+    ``price_varies`` when that's a "from" price. ``estimated_total`` adds up
+    price x quantity for the priced items. MCCS exchanges don't charge sales
+    tax, so there's no tax to add.
+    """
     shopping_list = dict(_owned_list(conn, user_id, list_id))
+    store_id = store_selection.resolve_store_id(conn, user_id, None)
 
     items = conn.execute(
         """
         SELECT i.shopping_list_item_id, i.product_id,
-               i.is_completed, i.added_at,
-               p.name, p.brand, p.product_type, p.image_url
+               i.is_completed, i.added_at, i.quantity,
+               p.name, p.brand, p.product_type,
+               i.variant_id,
+               COALESCE(v.color, i.color) AS variant_color, v.size AS variant_size,
+               -- The picked color's first photo, else the main photo
+               COALESCE(
+                   (SELECT pi.image_url FROM product_images pi
+                     WHERE pi.product_id = i.product_id
+                       AND lower(pi.color) = lower(COALESCE(v.color, i.color))
+                     ORDER BY pi.image_id LIMIT 1),
+                   p.image_url
+               ) AS image_url,
+               price.unit_price,
+               COALESCE(price.price_varies, FALSE) AS price_varies
         FROM shopping_list_items i
         JOIN products p ON p.product_id = i.product_id
-        WHERE i.shopping_list_id = %s
+        LEFT JOIN product_variants v ON v.variant_id = i.variant_id
+        LEFT JOIN inventory inv
+            ON inv.product_id = i.product_id AND inv.store_id = %(store)s
+        -- The price at the shopper's store: the exact size/color, else the
+        -- lowest of the picked color (or any), selling sizes only
+        LEFT JOIN LATERAL (
+            SELECT COALESCE(min(vs.price), inv.price) AS unit_price,
+                   count(DISTINCT vs.price) > 1 AS price_varies
+              FROM product_variants pv
+              JOIN variant_stock vs
+                ON vs.variant_id = pv.variant_id AND vs.store_id = %(store)s
+               AND vs.status = 'active'
+             WHERE pv.product_id = i.product_id
+               AND (i.variant_id IS NULL OR pv.variant_id = i.variant_id)
+               AND (i.variant_id IS NOT NULL OR COALESCE(v.color, i.color) IS NULL
+                    OR lower(pv.color) = lower(COALESCE(v.color, i.color)))
+        ) price ON %(store)s::int IS NOT NULL
+        WHERE i.shopping_list_id = %(list)s
         ORDER BY i.is_completed ASC, i.added_at ASC,
                  i.shopping_list_item_id ASC
         """,
-        (list_id,),
+        {"store": store_id, "list": list_id},
     ).fetchall()
 
+    priced = [item for item in items if item["unit_price"] is not None]
+    shopping_list["store_id"] = store_id
+    shopping_list["estimated_total"] = round(
+        sum(float(item["unit_price"]) * (item["quantity"] or 1) for item in priced), 2
+    ) if priced else None
+    # Some rows are "from" prices or have no price here, so the total is an estimate
+    shopping_list["total_is_estimate"] = any(item["price_varies"] for item in items) or len(priced) < len(items)
     shopping_list["items"] = items
-    shopping_list["total_items"] = len(items)
+    # Counted by quantity: 5 of the same shampoo are 5 items
+    shopping_list["total_items"] = sum(item["quantity"] or 1 for item in items)
     shopping_list["completed_items"] = sum(
-        bool(item["is_completed"]) for item in items
+        (item["quantity"] or 1) for item in items if item["is_completed"]
     )
     return shopping_list
 
@@ -115,6 +162,52 @@ def create_list(conn: Connection, user_id: int, name: str) -> dict:
         created["shopping_list_id"],
     )
 
+def rename_list(conn: Connection, user_id: int, list_id: int, name: str) -> dict:
+    """Give one of the customer's lists a new name."""
+    _owned_list(conn, user_id, list_id)
+    clean_name = name.strip()
+    if not clean_name or len(clean_name) > 100:
+        raise ShoppingListError("List name must be 1 to 100 characters")
+    conn.execute(
+        "UPDATE shopping_lists SET name = %s, updated_at = NOW() WHERE shopping_list_id = %s",
+        (clean_name, list_id),
+    )
+    return get_list(conn, user_id, list_id)
+
+
+def delete_list(conn: Connection, user_id: int, list_id: int) -> dict:
+    """Delete one of the customer's lists and its items. If it was the active
+    list, their most recently updated other list becomes active, so scanning
+    in the store still has a list to check off. Returns the list now active
+    (or None when it was their last one)."""
+    deleted = _owned_list(conn, user_id, list_id)
+    # Serialize with creating/activating lists
+    conn.execute("SELECT user_id FROM users WHERE user_id = %s FOR UPDATE", (user_id,)).fetchone()
+    conn.execute("DELETE FROM shopping_lists WHERE shopping_list_id = %s", (list_id,))
+
+    active = conn.execute(
+        "SELECT shopping_list_id FROM shopping_lists WHERE user_id = %s AND is_active",
+        (user_id,),
+    ).fetchone()
+    if active is None and deleted["is_active"]:
+        active = conn.execute(
+            """
+            SELECT shopping_list_id FROM shopping_lists
+             WHERE user_id = %s ORDER BY updated_at DESC, shopping_list_id DESC LIMIT 1
+            """,
+            (user_id,),
+        ).fetchone()
+        if active is not None:
+            conn.execute(
+                "UPDATE shopping_lists SET is_active = TRUE, updated_at = NOW() WHERE shopping_list_id = %s",
+                (active["shopping_list_id"],),
+            )
+    return {
+        "deleted_list_id": list_id,
+        "active_list_id": active["shopping_list_id"] if active else None,
+    }
+
+
 def activate_list(conn: Connection, user_id: int, list_id: int) -> dict:
     """Make this the customer's only active list."""
     _owned_list(conn, user_id, list_id)
@@ -145,11 +238,22 @@ def activate_list(conn: Connection, user_id: int, list_id: int) -> dict:
     )
     return get_list(conn, user_id, list_id)
 
+MAX_QUANTITY = 99
+
+
 def add_item(
-    conn: Connection, user_id: int, list_id: int, product_id: int
+    conn: Connection, user_id: int, list_id: int, product_id: int,
+    variant_id: int | None = None, color: str | None = None, quantity: int = 1,
 ) -> dict:
-    """Add a catalog product once, without resetting existing check-off."""
+    """Add a catalog product in a color/size, without resetting check-off.
+
+    variant_id is the exact color and size picked; color alone is a color in
+    any size; neither is any color and size. The same product with the same
+    pick adds to that row's quantity (up to 99) instead of a second row.
+    """
     _owned_list(conn, user_id, list_id)
+    if not 1 <= quantity <= MAX_QUANTITY:
+        raise ShoppingListError(f"Quantity must be 1 to {MAX_QUANTITY}")
 
     product = conn.execute(
         """
@@ -160,50 +264,82 @@ def add_item(
     ).fetchone()
     if product is None:
         raise ShoppingListError("Product not found", 404)
+    color = (color or "").strip() or None
+    if variant_id is not None:
+        variant = conn.execute(
+            "SELECT color FROM product_variants WHERE variant_id = %s AND product_id = %s",
+            (variant_id, product_id),
+        ).fetchone()
+        if variant is None:
+            raise ShoppingListError("That size or color isn't available for this product", 404)
+        color = variant["color"]
+    elif color is not None:
+        known = conn.execute(
+            "SELECT color FROM product_variants WHERE product_id = %s AND lower(color) = lower(%s) LIMIT 1",
+            (product_id, color),
+        ).fetchone()
+        if known is None:
+            raise ShoppingListError("That color isn't available for this product", 404)
+        color = known["color"]
 
-    inserted = conn.execute(
+    conn.execute(
         """
-        INSERT INTO shopping_list_items (shopping_list_id, product_id)
-        VALUES (%s, %s)
-        ON CONFLICT (shopping_list_id, product_id) DO NOTHING
-        RETURNING shopping_list_item_id
+        INSERT INTO shopping_list_items (shopping_list_id, product_id, variant_id, color, quantity)
+        VALUES (%s, %s, %s, %s, %s)
+        ON CONFLICT (shopping_list_id, product_id, (COALESCE(variant_id, 0)), (COALESCE(lower(color), '')))
+            DO UPDATE SET quantity = LEAST(%s, shopping_list_items.quantity + EXCLUDED.quantity)
         """,
-        (list_id, product_id),
+        (list_id, product_id, variant_id, color, quantity, MAX_QUANTITY),
+    )
+    conn.execute(
+        "UPDATE shopping_lists SET updated_at = NOW() WHERE shopping_list_id = %s",
+        (list_id,),
+    )
+    return get_list(conn, user_id, list_id)
+
+
+def set_item_quantity(
+    conn: Connection, user_id: int, list_id: int, item_id: int, quantity: int
+) -> dict:
+    """Set how many of one row; removing it is a separate call."""
+    _owned_list(conn, user_id, list_id)
+    if not 1 <= quantity <= MAX_QUANTITY:
+        raise ShoppingListError(f"Quantity must be 1 to {MAX_QUANTITY}")
+    updated = conn.execute(
+        "UPDATE shopping_list_items SET quantity = %s"
+        " WHERE shopping_list_id = %s AND shopping_list_item_id = %s RETURNING shopping_list_item_id",
+        (quantity, list_id, item_id),
     ).fetchone()
-
-    if inserted:
-        conn.execute(
-            """
-            UPDATE shopping_lists SET updated_at = NOW()
-            WHERE shopping_list_id = %s
-            """,
-            (list_id,),
-        )
-
+    if updated is None:
+        raise ShoppingListError("That item is not on this list", 404)
+    conn.execute(
+        "UPDATE shopping_lists SET updated_at = NOW() WHERE shopping_list_id = %s",
+        (list_id,),
+    )
     return get_list(conn, user_id, list_id)
 
 def set_item_completion(
     conn: Connection,
     user_id: int,
     list_id: int,
-    product_id: int,
+    item_id: int,
     completed: bool,
 ) -> dict:
-    """Manually check or uncheck exactly one product in an owned list."""
+    """Manually check or uncheck exactly one row (product, color, size) in an owned list."""
     _owned_list(conn, user_id, list_id)
 
     updated = conn.execute(
         """
         UPDATE shopping_list_items
         SET is_completed = %s
-        WHERE shopping_list_id = %s AND product_id = %s
+        WHERE shopping_list_id = %s AND shopping_list_item_id = %s
         RETURNING shopping_list_item_id
         """,
-        (completed, list_id, product_id),
+        (completed, list_id, item_id),
     ).fetchone()
 
     if updated is None:
-        raise ShoppingListError("Product is not on this list", 404)
+        raise ShoppingListError("That item is not on this list", 404)
 
     conn.execute(
         """
@@ -216,22 +352,22 @@ def set_item_completion(
     return get_list(conn, user_id, list_id)
 
 def remove_item(
-    conn: Connection, user_id: int, list_id: int, product_id: int
+    conn: Connection, user_id: int, list_id: int, item_id: int
 ) -> dict:
-    """Remove one item without changing any other item."""
+    """Remove one row without changing any other item."""
     _owned_list(conn, user_id, list_id)
 
     deleted = conn.execute(
         """
         DELETE FROM shopping_list_items
-        WHERE shopping_list_id = %s AND product_id = %s
+        WHERE shopping_list_id = %s AND shopping_list_item_id = %s
         RETURNING shopping_list_item_id
         """,
-        (list_id, product_id),
+        (list_id, item_id),
     ).fetchone()
 
     if deleted is None:
-        raise ShoppingListError("Product is not on this list", 404)
+        raise ShoppingListError("That item is not on this list", 404)
 
     conn.execute(
         """
@@ -247,9 +383,9 @@ def remove_item(
 def complete_active_product(
     conn: Connection, user_id: int, product_id: int
 ) -> bool:
-    """Future scanner integration: complete only a matching active-list item.
+    """Scanner check-off: complete every unchecked row of the product on the active list.
 
-    Returns True if an incomplete matching item was changed.
+    Returns True if at least one row was changed.
     Returns False if no match exists or it was already completed.
     """
     updated = conn.execute(
@@ -262,6 +398,8 @@ def complete_active_product(
           AND l.is_active = TRUE
           AND i.product_id = %s
           AND i.is_completed = FALSE
+        -- A scan names a product, not a color/size, so every row of it on the
+        -- list is checked off (the White and the Black Air Force 1 together)
         RETURNING i.shopping_list_item_id, i.shopping_list_id
         """,
         (user_id, product_id),
@@ -293,11 +431,13 @@ def _active_list(conn: Connection, user_id: int) -> dict | None:
 
 
 def _item_on_list(conn: Connection, list_id: int, product_id: int) -> dict | None:
+    """Whether any row of this product is on the list, and whether all are checked."""
     return conn.execute(
         """
-        SELECT is_completed
+        SELECT bool_and(is_completed) AS is_completed
         FROM shopping_list_items
         WHERE shopping_list_id = %s AND product_id = %s
+        HAVING count(*) > 0
         """,
         (list_id, product_id),
     ).fetchone()

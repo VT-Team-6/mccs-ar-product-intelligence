@@ -27,7 +27,7 @@ import { ThemedText } from "@/components/themed-text";
 import { ThemedView } from "@/components/themed-view";
 import { AppButton } from "@/components/ui/app-button";
 import { ScreenHeader } from "@/components/ui/screen-header";
-import { MaxContentWidth, Spacing, Radius } from "@/constants/theme";
+import { Brand, MaxContentWidth, Spacing, Radius } from "@/constants/theme";
 import { useTheme } from "@/hooks/use-theme";
 import { pickCsv, saveCsv } from "@/utils/csv-file";
 
@@ -164,13 +164,15 @@ export default function InventoryScreen() {
         status: item.status,
         lowStockAt: String(item.low_stock_threshold ?? 10),
         buyerId: item.buyer_user_id ? String(item.buyer_user_id) : "",
+        // Whether each size is its own product (coffee) or just a fit (shoes)
+        category: item.category ?? "",
       },
     });
 
   return (
     <ThemedView style={styles.container}>
       <ScreenHeader
-        title={canManageInventory ? "Manage inventory" : canUpdateStock ? "Stock counts" : "View inventory"}
+        title={canManageInventory ? "Manage Inventory" : canUpdateStock ? "Stock Counts" : "View Inventory"}
         eyebrow={canUpdateStock ? "Management" : "Read only"}
         subtitle={store?.name}
         fallback="/manage"
@@ -251,6 +253,15 @@ export default function InventoryScreen() {
           contentContainerStyle={[[styles.list, { paddingBottom: insets.bottom + Spacing.three }], styles.edgePadding]}
           keyboardShouldPersistTaps="handled"
           renderItem={({ item }) => <StockRow item={item} onPress={() => openItem(item)} />}
+          // How many products this store has on this tab (selling, waiting or
+          // discontinued), or how many match the search. It scrolls with the list.
+          ListHeaderComponent={
+            items.length > 0 ? (
+              <ThemedText type="small" themeColor="textSecondary">
+                {inventoryCount(query ? visibleItems.length : items.length, items.length, status, !!query)}
+              </ThemedText>
+            ) : null
+          }
           ListEmptyComponent={
             !loading && !error && store ? (
               <ThemedText themeColor="textSecondary">
@@ -285,11 +296,23 @@ function FileButton({ label, onPress, disabled }: { label: string; onPress: () =
 
 function StockRow({ item, onPress }: { item: StoreStockEntry; onPress: () => void }) {
   const theme = useTheme();
-  const price = item.price === null ? "No price" : `$${item.price.toFixed(2)}`;
+  // A product in sizes/colors shows its lowest price and how many of them are low
+  const options = (item.variant_count ?? 1) > 1;
+  const price = item.price === null ? "No price" : `${options ? "From " : ""}$${item.price.toFixed(2)}`;
+  // Stock and "low" on their own lines, so the right side stays narrow and the
+  // product name has room
+  const low =
+    item.status === "pending" || !item.low_stock
+      ? null
+      : options
+        ? `${item.low_variant_count} of ${item.variant_count} low`
+        : "Low";
   const stock =
     item.status === "pending"
       ? "Needs approval"
-      : `${item.quantity > 0 ? `${item.quantity} in stock` : "Out of stock"}${item.low_stock ? " · Low" : ""}`;
+      : item.quantity > 0
+        ? `${item.quantity} in stock`
+        : "Out of stock";
   const imageUrl = productImageUrl(item);
 
   return (
@@ -309,16 +332,33 @@ function StockRow({ item, onPress }: { item: StoreStockEntry; onPress: () => voi
           <ThemedText type="small" themeColor="textSecondary">
             {[item.brand, `ID ${item.product_id}`].filter(Boolean).join(" · ")}
           </ThemedText>
+          {/* New colors/sizes added for every store wait for this store */}
+          {(item.pending_options ?? 0) > 0 && (
+            <ThemedText type="small" style={{ color: Brand.blue }}>
+              {`${item.pending_options} new ${item.pending_options === 1 ? "size/color" : "sizes/colors"} to approve`}
+            </ThemedText>
+          )}
         </ThemedView>
         <ThemedView type="card" style={styles.rowRight}>
           <ThemedText type="smallBold">{price}</ThemedText>
           <ThemedText type="small" themeColor="textSecondary">
             {stock}
           </ThemedText>
+          {low && (
+            <ThemedText type="small" themeColor="danger">
+              {low}
+            </ThemedText>
+          )}
         </ThemedView>
       </ThemedView>
     </Pressable>
   );
+}
+
+// "42 products", "3 waiting for approval", "5 discontinued", or "3 of 42 products" while searching
+function inventoryCount(shown: number, total: number, status: InventoryStatus, searching: boolean): string {
+  const noun = status === "pending" ? "waiting for approval" : status === "discontinued" ? "discontinued" : total === 1 ? "product" : "products";
+  return searching ? `${shown} of ${total} ${noun}` : `${total} ${noun}`;
 }
 
 const styles = StyleSheet.create({

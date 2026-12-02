@@ -1,9 +1,10 @@
 import { Image } from 'expo-image';
 import { Pressable, StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
 
-import { productImageUrl, storePriceLine, type Product } from '@/api/products';
+import { fitLabel, productImageUrl, storePriceLine, type Product } from '@/api/products';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
+import { HeartIcon } from '@/components/ui/heart-icon';
 import { Brand, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { useStore } from '@/store/StoreContext';
@@ -20,6 +21,14 @@ export type ProductCardProps = {
   // The current like state, when the caller has one. Omit to hide the heart.
   isLiked?: boolean;
   onToggleLike?: () => void;
+  // false hides the brand/fit/type line and the rating (History keeps rows short)
+  showDetails?: boolean;
+  // true puts the price under the text instead of beside it (Likes), so long
+  // names and details aren't squeezed
+  priceBelow?: boolean;
+  // true keeps the brand/fit/type line and the store price line to one line
+  // each, shrinking the text a little when needed (Likes, History)
+  singleLines?: boolean;
   style?: StyleProp<ViewStyle>;
 };
 
@@ -33,9 +42,16 @@ export function ProductCard({
   badge,
   isLiked,
   onToggleLike,
+  showDetails = true,
+  priceBelow = false,
+  singleLines = false,
   style,
 }: ProductCardProps) {
-  const details = [product.brand, product.product_type].filter(Boolean).join(' · ');
+  // One line instead of wrapping ("Columbia · Men's · Hiking Boot"): a slightly
+  // smaller fixed size, and "…" only if it still can't fit. (Auto-shrinking
+  // text shrinks lines that already fit on iPhone, so it isn't used.)
+  const oneLine = singleLines ? ({ numberOfLines: 1, style: styles.oneLine } as const) : {};
+  const details = [product.brand, fitLabel(product.fit), product.product_type].filter(Boolean).join(' · ');
   const { store, openStoreSelector } = useStore();
   // One shared sheet, reached from the prompt rather than a modal per card.
   const price = storePriceLine(product, store?.store_id ?? null, store?.name ?? null);
@@ -73,10 +89,12 @@ export function ProductCard({
             </ThemedText>
           )}
           <ThemedText type="smallBold">{product.name}</ThemedText>
-          <ThemedText type="small" themeColor="textSecondary">
-            {details}
-          </ThemedText>
-          {product.rating !== null && (
+          {showDetails && (
+            <ThemedText type="small" themeColor="textSecondary" {...oneLine}>
+              {details}
+            </ThemedText>
+          )}
+          {showDetails && product.rating !== null && (
             <ThemedText type="small" themeColor="textSecondary">
               {`${product.rating.toFixed(1)} rating`}
             </ThemedText>
@@ -84,6 +102,12 @@ export function ProductCard({
           {meta && (
             <ThemedText type="small" themeColor="textSecondary">
               {meta}
+            </ThemedText>
+          )}
+
+          {priceBelow && price.price && (
+            <ThemedText themeColor="link" style={styles.price}>
+              {price.price}
             </ThemedText>
           )}
 
@@ -95,18 +119,18 @@ export function ProductCard({
               accessibilityRole="button"
               accessibilityLabel="Select a store to view price and availability"
               hitSlop={8}>
-              <ThemedText type="small" themeColor="textSecondary">
+              <ThemedText type="small" themeColor="textSecondary" {...oneLine}>
                 {price.label}
               </ThemedText>
             </Pressable>
           ) : (
-            <ThemedText type="small" themeColor="textSecondary">
+            <ThemedText type="small" themeColor="textSecondary" {...oneLine}>
               {price.label}
             </ThemedText>
           )}
         </ThemedView>
 
-        {price.price && (
+        {!priceBelow && price.price && (
           <ThemedText themeColor="link" style={styles.price}>
             {price.price}
           </ThemedText>
@@ -125,12 +149,7 @@ export function ProductCard({
           }
           accessibilityState={{ selected: isLiked }}
           style={({ pressed }) => [styles.heartButton, pressed && styles.pressed]}>
-          <ThemedText
-            type="subtitle"
-            themeColor={isLiked ? "danger" : "textSecondary"}
-            style={styles.heart}>
-            {isLiked ? '♥' : '♡'}
-          </ThemedText>
+          <HeartIcon filled={!!isLiked} size={24} color={isLiked ? theme.danger : theme.textSecondary} />
         </Pressable>
       )}
     </ThemedView>
@@ -188,6 +207,10 @@ const styles = StyleSheet.create({
     paddingVertical: 2,
     borderRadius: Radius.pill,
     overflow: 'hidden',
+  },
+  oneLine: {
+    fontSize: 13,
+    lineHeight: 18,
   },
   price: {
     fontSize: 15,

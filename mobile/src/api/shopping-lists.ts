@@ -10,7 +10,34 @@ export type ShoppingListItem = {
   brand: string | null;
   product_type: string;
   image_url: string | null;
+  // The color/size the shopper picked, or null for any. variant_color is set
+  // for a color picked without a size too ("Black, any size")
+  variant_id?: number | null;
+  variant_color?: string | null;
+  variant_size?: string | null;
+  // How many, 1 to 99
+  quantity?: number;
+  // The price of one at the shopper's store (null when it isn't sold there or
+  // no store is picked); price_varies when it's a "from" price, e.g. Black in
+  // any size where sizes cost different amounts
+  unit_price?: number | string | null;
+  price_varies?: boolean;
 };
+
+export const MAX_LIST_QUANTITY = 99;
+
+// Whether a row is this product with this pick: exact size/color, a color in
+// any size, or neither
+export function samePick(
+  item: ShoppingListItem,
+  productId: number,
+  variantId: number | null,
+  color: string | null,
+): boolean {
+  if (item.product_id !== productId) return false;
+  if (variantId !== null) return (item.variant_id ?? null) === variantId;
+  return !item.variant_id && (item.variant_color ?? null) === color;
+}
 
 // Summary used when selecting a list.
 export type ShoppingListSummary = {
@@ -26,6 +53,11 @@ export type ShoppingListSummary = {
 // Full list including products.
 export type ShoppingList = ShoppingListSummary & {
   items: ShoppingListItem[];
+  // Price x quantity of every priced item at the shopper's store; MCCS
+  // exchanges don't charge sales tax, so there's none to add
+  estimated_total?: number | null;
+  // Some prices are "from" prices or missing, so the total is approximate
+  total_is_estimate?: boolean;
 };
 
 const BASE = '/api/me/shopping-lists';
@@ -86,28 +118,50 @@ export async function activateShoppingList(
 }
 
 // Reusable by the product-details implementation.
+// The same product and pick again adds to that row's quantity.
 export async function addShoppingListItem(
   listId: number,
   productId: number,
+  variantId?: number | null,
+  color?: string | null,
+  quantity = 1,
 ): Promise<ShoppingList> {
   const response = await authenticatedFetch(
     `${BASE}/${listId}/items`,
     {
       method: 'POST',
-      body: JSON.stringify({ product_id: productId }),
+      body: JSON.stringify({
+        product_id: productId,
+        variant_id: variantId ?? null,
+        color: variantId ? null : (color ?? null),
+        quantity,
+      }),
     },
   );
   return readResponse(response, 'Could not add product.');
 }
 
-// Manually check or uncheck an item.
+// Change how many of one row.
+export async function setShoppingListItemQuantity(
+  listId: number,
+  itemId: number,
+  quantity: number,
+): Promise<ShoppingList> {
+  const response = await authenticatedFetch(`${BASE}/${listId}/items/${itemId}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ quantity }),
+  });
+  return readResponse(response, 'Could not change the quantity.');
+}
+
+// Manually check or uncheck one row (by its shopping_list_item_id).
 export async function setShoppingListItemCompleted(
   listId: number,
-  productId: number,
+  itemId: number,
   isCompleted: boolean,
 ): Promise<ShoppingList> {
   const response = await authenticatedFetch(
-    `${BASE}/${listId}/items/${productId}`,
+    `${BASE}/${listId}/items/${itemId}`,
     {
       method: 'PATCH',
       body: JSON.stringify({ is_completed: isCompleted }),
@@ -116,13 +170,13 @@ export async function setShoppingListItemCompleted(
   return readResponse(response, 'Could not update item.');
 }
 
-// Remove an item from one list.
+// Remove one row (by its shopping_list_item_id) from a list.
 export async function removeShoppingListItem(
   listId: number,
-  productId: number,
+  itemId: number,
 ): Promise<ShoppingList> {
   const response = await authenticatedFetch(
-    `${BASE}/${listId}/items/${productId}`,
+    `${BASE}/${listId}/items/${itemId}`,
     { method: 'DELETE' },
   );
   return readResponse(response, 'Could not remove item.');
@@ -167,4 +221,22 @@ export async function checkOffScanned(productId: number): Promise<ScanCheckOff> 
 export async function getActiveListStatus(productId: number): Promise<ActiveListStatus> {
   const response = await authenticatedFetch(`${BASE}/active/products/${productId}`);
   return readResponse(response, 'Could not load your shopping list.');
+}
+
+// Give one of the user's lists a new name.
+export async function renameShoppingList(listId: number, name: string): Promise<ShoppingList> {
+  const response = await authenticatedFetch(`${BASE}/${listId}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ name: name.trim() }),
+  });
+  return readResponse(response, 'Could not rename the shopping list.');
+}
+
+// Delete a list and everything on it. If it was the active list, another one
+// becomes active; active_list_id is null when it was the last list.
+export async function deleteShoppingList(
+  listId: number,
+): Promise<{ deleted_list_id: number; active_list_id: number | null }> {
+  const response = await authenticatedFetch(`${BASE}/${listId}`, { method: 'DELETE' });
+  return readResponse(response, 'Could not delete the shopping list.');
 }

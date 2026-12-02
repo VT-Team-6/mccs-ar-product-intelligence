@@ -1,46 +1,15 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 
 import { getProductAnalysis, type ProductAnalysis } from '@/api/analysis';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
+import { RatingBreakdown } from '@/components/rating-breakdown';
 import { Spacing } from '@/constants/theme';
-import Svg, { Defs, ClipPath, Rect, Path } from 'react-native-svg';
 
 type Props = {
   productId: number;
 };
-
-function PartialStar({ fill }: { fill: number }) {
-  const clipId = useId();
-  const percentage = Math.max(0, Math.min(1, fill));
-
-  const path =
-    'M12 2.2 15.1 8.4 22 9.4 17 14.3 18.2 21.2 12 18 5.8 21.2 7 14.3 2 9.4 8.9 8.4Z';
-
-  return (
-    <Svg width={22} height={22} viewBox="0 0 24 24">
-      <Defs>
-        <ClipPath id={clipId}>
-          <Rect
-            x="0"
-            y="0"
-            width={percentage * 24}
-            height={24}
-          />
-        </ClipPath>
-      </Defs>
-
-      <Path d={path} fill="#E5E5E5" />
-
-      <Path
-        d={path}
-        fill="#D9A441"
-        clipPath={`url(#${clipId})`}
-      />
-    </Svg>
-  );
-}
 
 export function AIAnalysisPanel({ productId }: Props) {
   const [analysis, setAnalysis] = useState<ProductAnalysis | null>(null);
@@ -81,11 +50,6 @@ export function AIAnalysisPanel({ productId }: Props) {
   const analyzedReviews = analysis?.review_count ?? 0;
   const distribution = analysis?.rating_distribution ?? {};
 
-  const ratedReviews = Object.values(distribution).reduce(
-    (total, count) => total + count,
-    0
-  );
-
   return (
     <ThemedView type="backgroundElement" style={styles.container}>
       <View style={styles.header}>
@@ -120,60 +84,11 @@ export function AIAnalysisPanel({ productId }: Props) {
 
           {/* Rating Overview */}
           <View style={styles.section}>
-            <View style={styles.ratingHeader}>
-              <ThemedText style={styles.averageRating}>
-                {analysis.average_rating?.toFixed(1) ?? 'N/A'}
-              </ThemedText>
-
-              <View style={styles.ratingInfo}>
-                <View style={{ flexDirection: 'row', gap: 3 }}>
-                  {[0, 1, 2, 3, 4].map((index) => (
-                    <PartialStar
-                      key={index}
-                      fill={(analysis.average_rating ?? 0) - index}
-                    />
-                  ))}
-              </View>
-                <ThemedText
-                  type="small"
-                  themeColor="textSecondary"
-                >
-                  Based on {totalReviews} customer reviews
-                </ThemedText>
-              </View>
-            </View>
-
-            {/* Rating Distribution */}
-            {[5, 4, 3, 2, 1].map((star) => {
-              const count = distribution[String(star)] ?? 0;
-              const percentage = ratedReviews > 0
-                ? Math.round((count / ratedReviews) * 100)
-                : 0;
-
-              return (
-                <View key={star} style={styles.ratingRow}>
-                  <ThemedText style={styles.starNumber}>
-                    {star}
-                  </ThemedText>
-                  <ThemedText style={styles.smallStar}>
-                    ★
-                  </ThemedText>
-
-                  <View style={styles.barBackground}>
-                    <View
-                      style={[
-                        styles.barFill,
-                        { width: `${percentage}%` },
-                      ]}
-                    />
-                  </View>
-
-                  <ThemedText style={styles.percentage}>
-                    {percentage}%
-                  </ThemedText>
-                </View>
-              );
-            })}
+            <RatingBreakdown
+              average={analysis.average_rating}
+              total={totalReviews}
+              distribution={distribution}
+            />
 
             <ThemedText
               type="small"

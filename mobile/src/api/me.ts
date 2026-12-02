@@ -2,13 +2,25 @@ import { authenticatedFetch, withStore } from "./client";
 import type { Product } from "./products";
 
 // A product plus whether the signed-in user currently likes it.
+// One liked color (shoes) or size (coffee); both null for the product as a whole
+export type LikedOption = { color: string | null; size: string | null };
+
 export type MyProduct = Product & {
+  // True when any color/size of it is liked
   is_liked: boolean;
+  // Which colors/sizes are liked (on the product page; empty in lists)
+  liked_options?: LikedOption[];
 };
 
 // A product in the Likes tab, with when it was liked.
+// One per liked color/size, so the same product can be listed twice.
 export type LikedProduct = Product & {
+  like_id: number;
   liked_at: string;
+  // The color (shoes) or size (coffee) it was liked in; image_url, price and
+  // stock are then that one's
+  liked_color?: string | null;
+  liked_size?: string | null;
 };
 
 // One interaction event. The same product can appear more than once.
@@ -21,6 +33,9 @@ export type HistoryItem = {
   store_id: number | null;
   store_name: string | null;
   price_at_interaction: number | null;
+  // The color it was viewed in; product's photo and price are that color's
+  color?: string | null;
+  size?: string | null;
   product: MyProduct;
 };
 
@@ -112,35 +127,63 @@ export async function listProductHistory(options: {
 }
 
 // Both calls are idempotent, so repeating one is harmless.
-export async function likeProduct(productId: number, storeId?: number): Promise<MyProduct> {
-  const response = await authenticatedFetch(withStore(`/api/me/liked-products/${productId}`, storeId), {
+// color: the color being viewed, so Likes shows and opens that colorway
+// "?color=Black&size=..." for the parts that are set
+function optionQuery(color?: string | null, size?: string | null): string {
+  const parts = [
+    color ? `color=${encodeURIComponent(color)}` : null,
+    size ? `size=${encodeURIComponent(size)}` : null,
+  ].filter(Boolean);
+  return parts.length ? `?${parts.join("&")}` : "";
+}
+
+// Likes one color (shoes) or size (coffee); each is its own like.
+export async function likeProduct(
+  productId: number,
+  storeId?: number,
+  color?: string | null,
+  size?: string | null,
+): Promise<MyProduct> {
+  const path = `/api/me/liked-products/${productId}${optionQuery(color, size)}`;
+  const response = await authenticatedFetch(withStore(path, storeId), {
     method: "PUT",
   });
   return readJson(response, "Could not like the product");
 }
 
-export async function unlikeProduct(productId: number, storeId?: number): Promise<MyProduct> {
-  const response = await authenticatedFetch(withStore(`/api/me/liked-products/${productId}`, storeId), {
+// Unlikes one color/size, or every like of the product when neither is given.
+export async function unlikeProduct(
+  productId: number,
+  storeId?: number,
+  color?: string | null,
+  size?: string | null,
+): Promise<MyProduct> {
+  const path = `/api/me/liked-products/${productId}${optionQuery(color, size)}`;
+  const response = await authenticatedFetch(withStore(path, storeId), {
     method: "DELETE",
   });
   return readJson(response, "Could not remove the like");
 }
 
-// Records that the user scanned or opened a product, for the History tab.
+// Records that the user scanned or opened a product (in the color on screen,
+// if it has colors), for the History tab. Returns the new history entry's id.
 export async function recordInteraction(
   productId: number,
   interaction: ClientInteraction,
   storeId?: number,
-): Promise<void> {
+  color?: string | null,
+  size?: string | null,
+): Promise<number | null> {
   const response = await authenticatedFetch(withStore("/api/me/product-interactions", storeId), {
     method: "POST",
-    body: JSON.stringify({ product_id: productId, interaction }),
+    body: JSON.stringify({ product_id: productId, interaction, color: color ?? null, size: size ?? null }),
   });
   if (!response.ok) {
     throw new Error(`Could not record the interaction (error ${response.status})`);
   }
+  const body = await response.json().catch(() => null);
+  return typeof body?.history_id === "number" ? body.history_id : null;
 }
-
 
 // The shopper's account-level default, or null if unset.
 export async function getHomeStore(signal?: AbortSignal): Promise<number | null> {

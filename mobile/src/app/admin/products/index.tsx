@@ -111,6 +111,17 @@ export default function ManageProductsScreen() {
           ], styles.edgePadding]}
           keyboardShouldPersistTaps="handled"
           renderItem={({ item }) => <ProductRow product={item} />}
+          // How many products there are (or match the search), at the top of
+          // the list so it scrolls away with it
+          ListHeaderComponent={
+            products.length > 0 ? (
+              <ThemedText type="small" themeColor="textSecondary">
+                {query
+                  ? `${visibleProducts.length} of ${products.length} products`
+                  : `${products.length} ${products.length === 1 ? "product" : "products"}`}
+              </ThemedText>
+            ) : null
+          }
           ListEmptyComponent={
             !loading && !error ? (
               <ThemedText themeColor="textSecondary">
