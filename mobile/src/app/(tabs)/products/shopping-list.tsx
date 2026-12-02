@@ -63,6 +63,12 @@ function ShoppingListContent() {
   const { store } = useStore();
   const router = useRouter();
   const theme = useTheme();
+  // White with a thin border, like every other card (UI_STANDARDS.md)
+  const cardLook = {
+    backgroundColor: theme.card,
+    borderColor: theme.border,
+    borderWidth: 1,
+  };
   const insets = useSafeAreaInsets();
 
   const [lists, setLists] = useState<ShoppingListSummary[]>([]);
@@ -522,8 +528,8 @@ function ShoppingListContent() {
 
           {error && (
             <ThemedView
-              type="backgroundElement"
-              style={styles.message}
+              type="card"
+              style={[styles.message, cardLook]}
             >
               <ThemedText>{error}</ThemedText>
               <Pressable onPress={() => void refresh()}>
@@ -539,10 +545,7 @@ function ShoppingListContent() {
               {/* List selector and create button */}
               <View style={styles.selectorRow}>
                 <Pressable
-                  style={[
-                    styles.selector,
-                    { backgroundColor: theme.backgroundElement },
-                  ]}
+                  style={[styles.selector, cardLook]}
                   onPress={() => {
                     setShowListPicker((open) => !open);
                     setShowManage(false);
@@ -565,10 +568,7 @@ function ShoppingListContent() {
                 </Pressable>
 
                 <Pressable
-                  style={[
-                    styles.newButton,
-                    { backgroundColor: theme.backgroundElement },
-                  ]}
+                  style={[styles.newButton, cardLook]}
                   onPress={() => {
                     setShowCreateForm((open) => !open);
                     setShowManage(false);
@@ -658,8 +658,8 @@ function ShoppingListContent() {
 
               {showListPicker && (
                 <ThemedView
-                  type="backgroundElement"
-                  style={styles.picker}
+                  type="card"
+                  style={[styles.picker, cardLook]}
                 >
                   {lists.map((list) => (
                     <Pressable
@@ -686,8 +686,8 @@ function ShoppingListContent() {
 
               {showCreateForm && (
                 <ThemedView
-                  type="backgroundElement"
-                  style={styles.createForm}
+                  type="card"
+                  style={[styles.createForm, cardLook]}
                   onLayout={(event) => {
                     formTop.current = event.nativeEvent.layout.y;
                   }}
@@ -740,10 +740,8 @@ function ShoppingListContent() {
                   accessibilityLabel="Search products to add to your list"
                   style={[
                     styles.search,
-                    {
-                      color: theme.text,
-                      backgroundColor: theme.backgroundElement,
-                    },
+                    { color: theme.text },
+                    cardLook,
                   ]}
                 />
 
@@ -757,8 +755,8 @@ function ShoppingListContent() {
 
                 {!searchLoading && searchQuery.length > 0 && current && (
                   <ThemedView
-                    type="backgroundElement"
-                    style={styles.searchResultsContainer}
+                    type="card"
+                    style={[styles.searchResultsContainer, cardLook]}
                   >
                     <ThemedText type="smallBold">
                         Matching products

@@ -52,6 +52,8 @@ export const Brand = {
   success: '#1E7A46',
   warning: '#B26A00',
   danger: '#940000',
+  // Readable red for errors on navy or the dark scan sheet
+  dangerOnDark: '#FF8A8A',
 } as const;
 
 // Corner rounding, so cards and buttons look the same everywhere

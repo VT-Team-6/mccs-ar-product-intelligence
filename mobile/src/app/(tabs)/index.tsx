@@ -333,11 +333,14 @@ function createStyles(theme: Record<ThemeColor, string>) {
       gap: Spacing.three,
     },
 
+    // White with a thin border, like every other card (UI_STANDARDS.md)
     chestyCard: {
       flexDirection: "row",
       alignItems: "center",
       gap: Spacing.three,
-      backgroundColor: theme.backgroundElement,
+      backgroundColor: theme.card,
+      borderWidth: 1,
+      borderColor: theme.border,
       borderRadius: 16,
       padding: Spacing.three,
     },

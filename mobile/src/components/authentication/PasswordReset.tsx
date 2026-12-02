@@ -3,13 +3,12 @@ import { useMemo, useState } from "react";
 import {
   ActivityIndicator,
   Pressable,
-  StyleSheet,
   Text,
   TextInput,
   View,
 } from "react-native";
+import { makeAuthStyles } from "@/components/authentication/auth-styles";
 
-import { Colors } from "@/constants/theme";
 import { useTheme } from "@/hooks/use-theme";
 
 type PasswordResetProps = {
@@ -18,8 +17,8 @@ type PasswordResetProps = {
 
 export default function PasswordReset({ onBack }: PasswordResetProps) {
   const theme = useTheme();
-  // Colors follow the app theme, so the screen switches with light/dark mode
-  const styles = useMemo(() => makeStyles(theme), [theme]);
+  // Shared with the other sign-in screens (auth-styles.ts); follows light/dark mode
+  const styles = useMemo(() => makeAuthStyles(theme), [theme]);
   const [step, setStep] = useState<"email" | "confirm">("email");
 
   const [email, setEmail] = useState("");
@@ -192,96 +191,3 @@ export default function PasswordReset({ onBack }: PasswordResetProps) {
   );
 }
 
-const makeStyles = (theme: (typeof Colors)["light" | "dark"]) =>
-  StyleSheet.create({
-    card: {
-      width: "100%",
-      maxWidth: 420,
-      alignSelf: "center",
-
-      backgroundColor: theme.background,
-      paddingHorizontal: 24,
-      paddingTop: 32,
-      paddingBottom: 16,
-    },
-
-    title: {
-      fontSize: 20,
-      fontWeight: "700",
-      textAlign: "center",
-      color: theme.text,
-
-      marginBottom: 4,
-    },
-
-    subtitle: {
-      fontSize: 11,
-      textAlign: "center",
-      color: theme.textSecondary,
-
-      marginBottom: 24,
-    },
-
-    label: {
-      fontSize: 10,
-      color: theme.textSecondary,
-
-      marginBottom: 4,
-    },
-
-    input: {
-      height: 42,
-
-      borderWidth: 1,
-      borderColor: theme.border,
-      borderRadius: 5,
-
-      backgroundColor: theme.card,
-      color: theme.text,
-
-      paddingHorizontal: 12,
-
-      fontSize: 13,
-
-      marginBottom: 12,
-    },
-
-    error: {
-      fontSize: 11,
-      color: theme.danger,
-
-      marginBottom: 10,
-    },
-
-    primaryButton: {
-      height: 44,
-
-      borderRadius: 5,
-      // A clear blue so the button reads as tappable (navy looked grayed out)
-      backgroundColor: "#2F80ED",
-
-      alignItems: "center",
-      justifyContent: "center",
-
-      marginTop: 2,
-    },
-
-    disabledButton: {
-      opacity: 0.6,
-    },
-
-    primaryButtonText: {
-      color: "#ffffff",
-      fontSize: 13,
-      fontWeight: "600",
-    },
-
-    backText: {
-      marginTop: 12,
-
-      textAlign: "center",
-      fontSize: 10,
-      fontWeight: "500",
-      color: theme.link,
-    },
-  });

@@ -680,7 +680,8 @@ function EditStockForm({ params }: { params: StockRouteParams }) {
               <Button label="Decline" onPress={decline} quiet />
             </View>
           ) : (
-            <Button label={canManageInventory ? "Save changes" : "Save stock count"} onPress={save} />
+            // Blue: saving, not a warning
+            <Button label={canManageInventory ? "Save Changes" : "Save Stock Count"} onPress={save} go />
           ))}
         </ScrollView>
       </View>
@@ -711,8 +712,19 @@ function EditStockForm({ params }: { params: StockRouteParams }) {
 }
 
 // The screen's buttons: the main action in red, the others outlined
-function Button({ label, onPress, quiet = false }: { label: string; onPress: () => void; quiet?: boolean }) {
-  return <AppButton label={label} onPress={onPress} variant={quiet ? "secondary" : "primary"} />;
+function Button({
+  label,
+  onPress,
+  quiet = false,
+  go = false,
+}: {
+  label: string;
+  onPress: () => void;
+  quiet?: boolean;
+  // Blue, for saving
+  go?: boolean;
+}) {
+  return <AppButton label={label} onPress={onPress} variant={quiet ? "secondary" : go ? "go" : "primary"} />;
 }
 
 // Selling / Discontinued: the picked side is filled navy

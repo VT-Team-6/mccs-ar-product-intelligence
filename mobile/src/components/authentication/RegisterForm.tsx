@@ -1,16 +1,16 @@
 import { useMemo, useState } from "react";
 import {
   ActivityIndicator,
+  Image,
   Pressable,
-  StyleSheet,
   Text,
   TextInput,
   View,
 } from "react-native";
 
 import { signUp } from "aws-amplify/auth";
+import { makeAuthStyles } from "@/components/authentication/auth-styles";
 
-import { Colors } from "@/constants/theme";
 import { useTheme } from "@/hooks/use-theme";
 
 type RegisterProps = {
@@ -23,8 +23,8 @@ export default function RegisterForm({
   onToVerification,
 }: RegisterProps) {
   const theme = useTheme();
-  // Colors follow the app theme, so the screen switches with light/dark mode
-  const styles = useMemo(() => makeStyles(theme), [theme]);
+  // Shared with the other sign-in screens (auth-styles.ts); follows light/dark mode
+  const styles = useMemo(() => makeAuthStyles(theme), [theme]);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -64,7 +64,11 @@ export default function RegisterForm({
   return (
     <View style={styles.card}>
       <View style={styles.logoPlaceholder}>
-        <Text style={styles.logoText}>LOGO</Text>
+        <Image
+          source={require("@/assets/images/chesty.png")}
+          style={styles.logoImage}
+          accessibilityLabel="Chesty"
+        />
       </View>
 
       <Text style={styles.title}>Create your account</Text>
@@ -130,102 +134,3 @@ export default function RegisterForm({
   );
 }
 
-const makeStyles = (theme: (typeof Colors)["light" | "dark"]) =>
-  StyleSheet.create({
-    card: {
-      width: "100%",
-      maxWidth: 420,
-      alignSelf: "center",
-    },
-
-    logoPlaceholder: {
-      width: 52,
-      height: 52,
-      borderRadius: 10,
-      backgroundColor: theme.backgroundElement,
-      alignItems: "center",
-      justifyContent: "center",
-      alignSelf: "center",
-      marginBottom: 12,
-    },
-
-    logoText: {
-      fontSize: 10,
-      color: theme.textSecondary,
-    },
-
-    title: {
-      fontSize: 20,
-      fontWeight: "700",
-      textAlign: "center",
-      color: theme.text,
-    },
-
-    subtitle: {
-      marginTop: 4,
-      marginBottom: 24,
-      fontSize: 12,
-      textAlign: "center",
-      color: theme.textSecondary,
-    },
-
-    label: {
-      fontSize: 11,
-      color: theme.textSecondary,
-      marginBottom: 5,
-    },
-
-    input: {
-      height: 42,
-      borderWidth: 1,
-      borderColor: theme.border,
-      borderRadius: 5,
-      backgroundColor: theme.card,
-      paddingHorizontal: 12,
-      marginBottom: 12,
-      fontSize: 14,
-      color: theme.text,
-    },
-
-    error: {
-      fontSize: 12,
-      color: theme.danger,
-      marginBottom: 10,
-    },
-
-    primaryButton: {
-      height: 44,
-      borderRadius: 5,
-      // A clear blue so the button reads as tappable (navy looked grayed out)
-      backgroundColor: "#2F80ED",
-      alignItems: "center",
-      justifyContent: "center",
-    },
-
-    disabledButton: {
-      opacity: 0.6,
-    },
-
-    primaryButtonText: {
-      color: "#ffffff",
-      fontSize: 14,
-      fontWeight: "600",
-    },
-
-    switchContainer: {
-      flexDirection: "row",
-      justifyContent: "center",
-      marginTop: 12,
-    },
-
-    switchText: {
-      fontSize: 11,
-      color: theme.textSecondary,
-    },
-
-    switchLink: {
-      fontSize: 11,
-      fontWeight: "600",
-      color: theme.link,
-    },
-  });
