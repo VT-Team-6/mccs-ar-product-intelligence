@@ -2,16 +2,16 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, TextInput, View } from "react-native";
 
-import { canEditProduct, getProduct, type Product } from "@/api/products";
+import { getProduct, type Product } from "@/api/products";
 import {
   getAdminVariants,
+  getProductOptions,
   setVariantOptions,
   variantColors,
   variantSizes,
   type Variant,
   type VariantColor,
 } from "@/api/variants";
-import { useAuth } from "@/auth/AuthContext";
 import { FeedbackNotice } from "@/components/feedback-banner";
 import { ThemedText } from "@/components/themed-text";
 import { ThemedView } from "@/components/themed-view";
@@ -23,6 +23,7 @@ import { ColorSwatch } from "@/components/ui/color-swatch";
 import { COLOR_PRESETS, optionsFor, sizePresetsFor } from "@/constants/variants";
 import { colorForName, colorsForTwoTone, SWATCH_PALETTE } from "@/constants/color-names";
 import { useTheme } from "@/hooks/use-theme";
+import { useStore } from "@/store/StoreContext";
 import { confirmAction } from "@/utils/confirm";
 
 const HEX = /^#[0-9A-Fa-f]{6}$/;
@@ -34,11 +35,20 @@ const comboKey = (color: string | null, size: string | null) =>
 // Set up the colors and sizes a product comes in, e.g. /admin/products/options/12.
 // Shoes get both, backpacks and headphones colors, coffee and shampoo sizes.
 // Every color comes in every size unless a combination is switched off.
+//
+// Three ways in:
+//   * shared: the store that added the product, or MCCS, edits the colors and
+//     sizes every store has
+//   * own: a manager of another store that carries it adds colors/sizes just
+//     for their store (only it stocks them, only its shoppers see them); the
+//     shared ones show read-only
+//   * view: everyone else sees them read-only
+type Mode = "shared" | "own" | "view";
 export default function ProductOptionsScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const theme = useTheme();
-  const { profile } = useAuth();
+  const { store } = useStore();
 
   const [product, setProduct] = useState<Product | null>(null);
   const [saved, setSaved] = useState<Variant[]>([]);
@@ -60,6 +70,13 @@ export default function ProductOptionsScreen() {
   const [problem, setProblem] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [mode, setMode] = useState<Mode>("view");
+  // In "own" mode: the shared colors/sizes (read-only), this store, and its
+  // own options as saved (to tell what Save removes)
+  const [sharedColors, setSharedColors] = useState<VariantColor[]>([]);
+  const [sharedSizes, setSharedSizes] = useState<string[]>([]);
+  const [ownStore, setOwnStore] = useState<{ id: number; name: string } | null>(null);
+  const [savedOwn, setSavedOwn] = useState<{ colors: VariantColor[]; sizes: string[] }>({ colors: [], sizes: [] });
 
   // Puts the saved options on screen
   const showSaved = (variants: Variant[]) => {
@@ -80,22 +97,52 @@ export default function ProductOptionsScreen() {
     setSkipped(off);
   };
 
+  // Puts what can be edited on screen, by mode
+  const showOptions = (variants: Variant[], options: Awaited<ReturnType<typeof getProductOptions>>) => {
+    if (options.can_edit_shared) {
+      setMode("shared");
+      showSaved(variants);
+      return;
+    }
+    setSaved(variants);
+    setSharedColors(options.colors);
+    setSharedSizes(options.sizes);
+    if (options.can_add_own && options.store_id) {
+      setMode("own");
+      setOwnStore({ id: options.store_id, name: options.store_name ?? "your store" });
+      setColors(options.own_colors);
+      setSizes(options.own_sizes);
+      setSavedOwn({ colors: options.own_colors, sizes: options.own_sizes });
+    } else {
+      setMode("view");
+      setColors(options.colors);
+      setSizes(options.sizes);
+    }
+    setSkipped(new Set());
+  };
+
+  const load = () =>
+    Promise.all([getProduct(Number(id)), getAdminVariants(Number(id)), getProductOptions(Number(id), store?.store_id)]);
+
   useEffect(() => {
     let cancelled = false;
-    Promise.all([getProduct(Number(id)), getAdminVariants(Number(id))])
-      .then(([loadedProduct, variants]) => {
+    load()
+      .then(([loadedProduct, variants, options]) => {
         if (cancelled) return;
         setProduct(loadedProduct);
-        showSaved(variants);
+        showOptions(variants, options);
       })
       .catch((error: Error) => !cancelled && setLoadError(error.message));
     return () => {
       cancelled = true;
     };
-  }, [id]);
+    // Reloads for another product or store
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id, store?.store_id]);
 
   const allowed = optionsFor(product?.category);
-  const canEdit = product !== null && canEditProduct(profile, product);
+  const canEdit = product !== null && mode !== "view";
+  const ownMode = mode === "own";
   // Shoe sizes follow the fit (a women's 7 isn't a men's 7)
   const sizePresets = sizePresetsFor(product?.category, product?.fit);
 
@@ -103,7 +150,7 @@ export default function ProductOptionsScreen() {
   const addSize = (raw: string) => {
     const size = raw.trim().replace(/\s+/g, " ");
     if (!size) return;
-    if (sizes.some((s) => s.toLowerCase() === size.toLowerCase())) {
+    if ([...sizes, ...(ownMode ? sharedSizes : [])].some((s) => s.toLowerCase() === size.toLowerCase())) {
       setProblem(`${size} is already a size`);
       return;
     }
@@ -122,7 +169,7 @@ export default function ProductOptionsScreen() {
   const addColor = (name: string, hex: string | null, hex2: string | null = null) => {
     const clean = name.trim().replace(/\s+/g, " ");
     if (!clean) return;
-    if (colors.some((c) => c.name.toLowerCase() === clean.toLowerCase())) {
+    if ([...colors, ...(ownMode ? sharedColors : [])].some((c) => c.name.toLowerCase() === clean.toLowerCase())) {
       setProblem(`${clean} is already a color`);
       return;
     }
@@ -191,8 +238,42 @@ export default function ProductOptionsScreen() {
     return { count: wanted.size, removed, added };
   }, [colors, sizes, skipped, saved]);
 
+  // A store saving its own colors/sizes: only those change, at only its store
+  const saveOwn = async () => {
+    if (!ownStore) return;
+    const removed = [
+      ...savedOwn.colors.filter((c) => !colors.some((k) => k.name.toLowerCase() === c.name.toLowerCase())).map((c) => c.name),
+      ...savedOwn.sizes.filter((z) => !sizes.some((k) => k.toLowerCase() === z.toLowerCase())),
+    ];
+    if (removed.length > 0) {
+      const ok = await confirmAction(
+        `Remove ${removed.length === 1 ? removed[0] : `${removed.length} sizes/colors`}?`,
+        `Their stock at ${ownStore.name} is removed with them.`,
+        "Remove",
+      );
+      if (!ok) return;
+    }
+    setSaving(true);
+    setProblem(null);
+    setNotice(null);
+    try {
+      await setVariantOptions(Number(id), { colors, sizes, skip: [] }, ownStore.id);
+      const [, variants, options] = await load();
+      showOptions(variants, options);
+      setNotice(`Saved. New ones start at 0 in stock at ${ownStore.name}.`);
+    } catch (error) {
+      setProblem(error instanceof Error ? error.message : "Could not save");
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const save = async () => {
     if (saving) return;
+    if (ownMode) {
+      await saveOwn();
+      return;
+    }
     if (plan.count === 0) {
       setProblem("Every combination is switched off. Keep at least one.");
       return;
@@ -262,7 +343,9 @@ export default function ProductOptionsScreen() {
             keyboardShouldPersistTaps="handled"
           >
             <ThemedText themeColor="textSecondary">
-              {allowed.length === 2
+              {ownMode
+                ? `The colors and sizes every store has are set by the store that added this product. You can add more just for ${ownStore?.name ?? "your store"}: only your store stocks them, and only your shoppers see them.`
+                : allowed.length === 2
                 ? "Add the colors and sizes this product comes in. Every color comes in every size unless you switch a combination off below."
                 : allowed[0] === "color"
                   ? "Add the colors this product comes in."
@@ -272,9 +355,20 @@ export default function ProductOptionsScreen() {
             {allowed.includes("color") && (
               <ThemedView type="backgroundElement" style={styles.section}>
                 <ThemedText type="smallBold">Colors</ThemedText>
+                {ownMode && (
+                  <SharedChips
+                    label="Every store"
+                    names={sharedColors.map((c) => c.name)}
+                    swatches={sharedColors}
+                    empty="This product doesn't come in colors."
+                  />
+                )}
+                {ownMode && (
+                  <ThemedText type="small" themeColor="textSecondary">{`Only at ${ownStore?.name}`}</ThemedText>
+                )}
                 {colors.length === 0 ? (
                   <ThemedText type="small" themeColor="textSecondary">
-                    No colors yet: the product comes in one color.
+                    {ownMode ? "None yet." : "No colors yet: the product comes in one color."}
                   </ThemedText>
                 ) : (
                   <View style={styles.wrap}>
@@ -294,12 +388,15 @@ export default function ProductOptionsScreen() {
                     ))}
                   </View>
                 )}
-                {canEdit && (
+                {canEdit && !(ownMode && sharedColors.length === 0) && (
                   <>
                     <ThemedText type="small" themeColor="textSecondary">Tap to add:</ThemedText>
                     <View style={styles.wrap}>
                       {COLOR_PRESETS.filter(
-                        (preset) => !colors.some((c) => c.name.toLowerCase() === preset.name.toLowerCase()),
+                        (preset) =>
+                          ![...colors, ...(ownMode ? sharedColors : [])].some(
+                            (c) => c.name.toLowerCase() === preset.name.toLowerCase(),
+                          ),
                       ).map((preset) => (
                         <Pressable
                           key={preset.name}
@@ -436,9 +533,15 @@ export default function ProductOptionsScreen() {
             {allowed.includes("size") && (
               <ThemedView type="backgroundElement" style={styles.section}>
                 <ThemedText type="smallBold">Sizes</ThemedText>
+                {ownMode && (
+                  <SharedChips label="Every store" names={sharedSizes} empty="This product doesn't come in sizes." />
+                )}
+                {ownMode && (
+                  <ThemedText type="small" themeColor="textSecondary">{`Only at ${ownStore?.name}`}</ThemedText>
+                )}
                 {sizes.length === 0 ? (
                   <ThemedText type="small" themeColor="textSecondary">
-                    No sizes yet: the product comes in one size.
+                    {ownMode ? "None yet." : "No sizes yet: the product comes in one size."}
                   </ThemedText>
                 ) : (
                   <View style={styles.wrap}>
@@ -457,14 +560,14 @@ export default function ProductOptionsScreen() {
                     ))}
                   </View>
                 )}
-                {canEdit && (
+                {canEdit && !(ownMode && sharedSizes.length === 0) && (
                   <>
-                    {sizePresets.some((preset) => !sizes.includes(preset)) && (
+                    {sizePresets.some((preset) => !sizes.includes(preset) && !(ownMode && sharedSizes.includes(preset))) && (
                       <>
                         <ThemedText type="small" themeColor="textSecondary">Tap to add:</ThemedText>
                         <View style={styles.wrap}>
                           {sizePresets
-                            .filter((preset) => !sizes.includes(preset))
+                            .filter((preset) => !sizes.includes(preset) && !(ownMode && sharedSizes.includes(preset)))
                             .map((preset) => (
                               <Pressable
                                 key={preset}
@@ -500,7 +603,7 @@ export default function ProductOptionsScreen() {
               </ThemedView>
             )}
 
-            {colors.length > 0 && sizes.length > 0 && (
+            {mode === "shared" && colors.length > 0 && sizes.length > 0 && (
               <ThemedView type="backgroundElement" style={styles.section}>
                 <ThemedText type="smallBold">Which sizes each color comes in</ThemedText>
                 <ThemedText type="small" themeColor="textSecondary">
@@ -542,30 +645,71 @@ export default function ProductOptionsScreen() {
 
             {canEdit ? (
               <View style={styles.actions}>
-                <ThemedText type="small" themeColor="textSecondary">
-                  {plan.count === 1 && !colors.length && !sizes.length
-                    ? "One version, no options."
-                    : `${plan.count} combination${plan.count === 1 ? "" : "s"}`}
-                  {plan.removed.length > 0 ? ` · ${plan.removed.length} removed` : ""}
-                </ThemedText>
-                <AppButton label="Save colors & sizes" onPress={() => void save()} loading={saving} />
+                {!ownMode && (
+                  <ThemedText type="small" themeColor="textSecondary">
+                    {plan.count === 1 && !colors.length && !sizes.length
+                      ? "One version, no options."
+                      : `${plan.count} combination${plan.count === 1 ? "" : "s"}`}
+                    {plan.removed.length > 0 ? ` · ${plan.removed.length} removed` : ""}
+                  </ThemedText>
+                )}
                 <AppButton
-                  label="Photos for each option"
-                  variant="secondary"
-                  onPress={() =>
-                    router.push({ pathname: "/admin/product-images/[id]", params: { id: String(product.product_id) } })
-                  }
+                  label={ownMode ? `Save for ${ownStore?.name ?? "my store"}` : "Save colors & sizes"}
+                  onPress={() => void save()}
+                  loading={saving}
                 />
+                {!ownMode && (
+                  <AppButton
+                    label="Photos for each option"
+                    variant="secondary"
+                    onPress={() =>
+                      router.push({ pathname: "/admin/product-images/[id]", params: { id: String(product.product_id) } })
+                    }
+                  />
+                )}
               </View>
             ) : (
               <ThemedText type="small" themeColor="textSecondary">
-                Only the store that added this product, or the app admin, can change its options.
+                Only the store that added this product, or the app admin, can change its options. A manager of a store
+                that carries it can add colors or sizes just for that store.
               </ThemedText>
             )}
           </ScrollView>
         )}
       </View>
     </ThemedView>
+  );
+}
+
+// The colors/sizes every store has, shown read-only to a store adding its own
+function SharedChips({
+  label,
+  names,
+  swatches,
+  empty,
+}: {
+  label: string;
+  names: string[];
+  swatches?: VariantColor[];
+  empty: string;
+}) {
+  const theme = useTheme();
+  return (
+    <View style={styles.sharedGroup}>
+      <ThemedText type="small" themeColor="textSecondary">{label}</ThemedText>
+      {names.length === 0 ? (
+        <ThemedText type="small" themeColor="textSecondary">{empty}</ThemedText>
+      ) : (
+        <View style={styles.wrap}>
+          {names.map((name, index) => (
+            <View key={name} style={[styles.chip, { borderColor: theme.border }]}>
+              {swatches && <Swatch hex={swatches[index]?.hex ?? null} hex2={swatches[index]?.hex2} />}
+              <ThemedText type="small">{name}</ThemedText>
+            </View>
+          ))}
+        </View>
+      )}
+    </View>
   );
 }
 
@@ -576,6 +720,9 @@ function Swatch({ hex, hex2 }: { hex: string | null; hex2?: string | null }) {
 }
 
 const styles = StyleSheet.create({
+  sharedGroup: {
+    gap: Spacing.one,
+  },
   container: { flex: 1 },
   page: {
     flex: 1,

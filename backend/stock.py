@@ -147,16 +147,19 @@ def list_store_stock(
         " i.low_stock_threshold, i.buyer_user_id, b.email AS buyer_email,"
         # Low when any color/size is at or below the level (see variants.py)
         " (i.status = 'active' AND vc.low_count > 0) AS low_stock,"
-        " vc.variant_count, vc.low_count AS low_variant_count, vc.custom_level_count"
+        " vc.variant_count, vc.low_count AS low_variant_count, vc.custom_level_count,"
+        " vc.pending_count AS pending_options"
         " FROM inventory i JOIN products p ON p.product_id = i.product_id"
         " LEFT JOIN users b ON b.user_id = i.buyer_user_id"
         " CROSS JOIN LATERAL ("
         "   SELECT count(*) AS variant_count,"
         "          count(*) FILTER (WHERE COALESCE(vs.status, 'active') = 'active' AND COALESCE(vs.quantity, 0) <= COALESCE(vs.low_stock_threshold, i.low_stock_threshold)) AS low_count,"
-        "          count(vs.low_stock_threshold) AS custom_level_count"
+        "          count(vs.low_stock_threshold) AS custom_level_count,"
+        # New colors/sizes for every store, waiting for this store to approve
+        "          count(*) FILTER (WHERE vs.status = 'pending') AS pending_count"
         "   FROM product_variants v LEFT JOIN variant_stock vs"
         "     ON vs.variant_id = v.variant_id AND vs.store_id = i.store_id"
-        "   WHERE v.product_id = i.product_id"
+        "   WHERE v.product_id = i.product_id AND (v.store_id IS NULL OR v.store_id = i.store_id)"
         " ) vc"
         f" WHERE i.store_id = %s AND i.status = %s{where}"
         " ORDER BY i.product_id LIMIT %s",

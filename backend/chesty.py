@@ -315,6 +315,11 @@ def products_to_compare(message: str, context: dict) -> list[int]:
         word = match.group(1) or match.group(2)
         count = {"two": 2, "three": 3, "four": 4}.get(word) or int(word)
         return last[:count]
+    # Numbers from the list: "compare 1 and 2", "1 vs 3", "#2 and #3"
+    spots = [int(n) - 1 for n in re.findall(r"(?<![\w$.])#?([1-9])(?![\w.%])", lower)]
+    numbered = list(dict.fromkeys(last[i] for i in spots if i < len(last)))
+    if len(numbered) >= 2:
+        return numbered[:4]
     # Each part of the message may name one product
     parts = re.split(r"\band\b|\bvs\.?\b|\bversus\b|,|\bwith\b|\bto\b|\bor\b", lower)
     no_focus = {**context, "focus_id": None}

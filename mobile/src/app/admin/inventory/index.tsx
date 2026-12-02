@@ -27,7 +27,7 @@ import { ThemedText } from "@/components/themed-text";
 import { ThemedView } from "@/components/themed-view";
 import { AppButton } from "@/components/ui/app-button";
 import { ScreenHeader } from "@/components/ui/screen-header";
-import { MaxContentWidth, Spacing, Radius } from "@/constants/theme";
+import { Brand, MaxContentWidth, Spacing, Radius } from "@/constants/theme";
 import { useTheme } from "@/hooks/use-theme";
 import { pickCsv, saveCsv } from "@/utils/csv-file";
 
@@ -164,6 +164,8 @@ export default function InventoryScreen() {
         status: item.status,
         lowStockAt: String(item.low_stock_threshold ?? 10),
         buyerId: item.buyer_user_id ? String(item.buyer_user_id) : "",
+        // Whether each size is its own product (coffee) or just a fit (shoes)
+        category: item.category ?? "",
       },
     });
 
@@ -330,6 +332,12 @@ function StockRow({ item, onPress }: { item: StoreStockEntry; onPress: () => voi
           <ThemedText type="small" themeColor="textSecondary">
             {[item.brand, `ID ${item.product_id}`].filter(Boolean).join(" · ")}
           </ThemedText>
+          {/* New colors/sizes added for every store wait for this store */}
+          {(item.pending_options ?? 0) > 0 && (
+            <ThemedText type="small" style={{ color: Brand.blue }}>
+              {`${item.pending_options} new ${item.pending_options === 1 ? "size/color" : "sizes/colors"} to approve`}
+            </ThemedText>
+          )}
         </ThemedView>
         <ThemedView type="card" style={styles.rowRight}>
           <ThemedText type="smallBold">{price}</ThemedText>

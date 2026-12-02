@@ -88,21 +88,87 @@ def read_variants_for_admin(
         return variants.list_variants(conn, product_id)
 
 
+def _can_edit_shared(conn, user: dict, product_id: int) -> bool:
+    """The store that added the product, or MCCS, edits its shared colors/sizes."""
+    if "create_products" not in user["permissions"]:
+        return False
+    try:
+        require_product_owner(conn, user, product_id)
+    except HTTPException:
+        return False
+    return True
+
+
+def _can_add_own(conn, user: dict, product_id: int, store_id: int | None) -> bool:
+    """A store's managers add colors/sizes just for their store, for a product it carries."""
+    if store_id is None or "manage_inventory" not in user["permissions"] or not can_manage_store(user, store_id):
+        return False
+    return conn.execute(
+        "SELECT 1 FROM inventory WHERE product_id = %s AND store_id = %s", (product_id, store_id)
+    ).fetchone() is not None
+
+
+@admin_router.get("/{product_id}/options")
+def read_options(
+    product_id: int,
+    store_id: int | None = Query(default=None),
+    user=Depends(auth.require_authenticated_user),
+) -> dict:
+    """For the Colors & Sizes screen: the shared colors/sizes (for every
+    store), this store's own extra ones, and what this person can change."""
+    with get_connection() as conn:
+        _require_product(conn, product_id)
+        current = variants.current_options(conn, product_id)
+        own = current["extras"].get(store_id, {"colors": [], "sizes": []}) if store_id else {"colors": [], "sizes": []}
+        can_edit_shared = _can_edit_shared(conn, user, product_id)
+        can_add_own = _can_add_own(conn, user, product_id, store_id)
+        if not (can_edit_shared or can_add_own or "view_inventory" in user["permissions"]):
+            raise HTTPException(403, "Only store staff can see this")
+        store = conn.execute("SELECT name FROM stores WHERE store_id = %s", (store_id,)).fetchone() if store_id else None
+        return {
+            "colors": current["colors"],
+            "sizes": current["sizes"],
+            "skip": current["skip"],
+            "own_colors": own["colors"],
+            "own_sizes": own["sizes"],
+            "store_id": store_id if can_add_own else None,
+            "store_name": store["name"] if store and can_add_own else None,
+            "can_edit_shared": can_edit_shared,
+            "can_add_own": can_add_own,
+        }
+
+
 @admin_router.put("/{product_id}/variants", response_model=list[Variant])
 def set_variants(
     product_id: int,
     body: VariantOptions,
-    user=Depends(require_permission("create_products")),
+    store_id: int | None = Query(default=None),
+    user=Depends(auth.require_authenticated_user),
 ) -> list[dict]:
-    """Replace the product's colors and sizes.
+    """Replace the product's colors and sizes: the shared ones (no store_id;
+    the store that added it, or MCCS), or one store's own extra ones
+    (?store_id=; that store's managers, for a product it carries).
 
     Combinations that stay keep their stock; removed ones lose theirs. Stores
-    that carry the product get the new combinations at 0 stock and the
-    product's current price there.
+    that carry the product get new shared combinations at 0 stock and the
+    product's current price there; a store's own ones go only to that store.
     """
     with get_connection() as conn:
-        require_product_owner(conn, user, product_id)
         product = _require_product(conn, product_id)
+        # The store that added the product sells its own new options at once;
+        # every other store (and all of them when MCCS adds one) approves first
+        approved_at = None
+        if store_id is None:
+            if "create_products" not in user["permissions"]:
+                raise HTTPException(403, "You can't change products")
+            require_product_owner(conn, user, product_id)
+            owner = conn.execute(
+                "SELECT created_by_store_id FROM products WHERE product_id = %s", (product_id,)
+            ).fetchone()["created_by_store_id"]
+            if owner is not None and owner in user["store_ids"]:
+                approved_at = owner
+        elif not _can_add_own(conn, user, product_id, store_id):
+            raise HTTPException(403, "Only that store's managers can add colors or sizes for it")
         try:
             rows = variants.set_options(
                 conn,
@@ -110,7 +176,9 @@ def set_variants(
                 product["category"],
                 [color.model_dump() for color in body.colors],
                 body.sizes,
-                [combination.model_dump() for combination in body.skip],
+                [combination.model_dump() for combination in body.skip] if store_id is None else [],
+                store_id=store_id,
+                approved_at=approved_at,
             )
         except stock.InventoryError as error:
             raise _http_error(error) from error

@@ -293,6 +293,16 @@ def test_compare_the_first_two(client, db):
     assert all(len(item["pros"]) <= 2 and len(item["cons"]) <= 2 for item in compared["comparison"])
 
 
+def test_compare_by_list_number(client, db):
+    first = _ask(client, "sneakers")
+    ids = first["context"]["last_ids"]
+
+    for message, expected in (("compare 1 and 2", ids[:2]), ("compare #1 vs #3", [ids[0], ids[2]])):
+        compared = _ask(client, message, first["context"])
+        assert compared["intent"] == "compare"
+        assert {item["product_id"] for item in compared["comparison"]} == set(expected)
+
+
 def test_compare_needs_two_products(client, db):
     assert _ask(client, "compare")["reply"].startswith("Which products should I compare?")
 

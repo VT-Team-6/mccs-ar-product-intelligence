@@ -134,7 +134,7 @@ def check_stock(conn: Connection, store_id: int, product_ids: list[int]) -> list
         " (i.status = 'active' AND COALESCE(vs.status, 'active') = 'active' AND COALESCE(vs.quantity, 0) <= COALESCE(vs.low_stock_threshold, i.low_stock_threshold)) AS is_low,"
         " i.status = 'active' AS on_sale, a.alert_id, a.kind, a.quantity AS alert_quantity"
         " FROM inventory i JOIN products p ON p.product_id = i.product_id"
-        " JOIN product_variants v ON v.product_id = i.product_id"
+        " JOIN product_variants v ON v.product_id = i.product_id AND (v.store_id IS NULL OR v.store_id = i.store_id)"
         " LEFT JOIN variant_stock vs ON vs.variant_id = v.variant_id AND vs.store_id = i.store_id"
         " LEFT JOIN low_stock_alerts a ON a.variant_id = v.variant_id"
         "   AND a.store_id = i.store_id AND a.status <> 'resolved'"
@@ -306,7 +306,7 @@ def catalog(conn: Connection, store_id: int) -> dict:
                pb.user_id AS buyer_user_id, pb.email AS buyer_email
           FROM inventory i
           JOIN products p ON p.product_id = i.product_id
-          JOIN product_variants v ON v.product_id = i.product_id
+          JOIN product_variants v ON v.product_id = i.product_id AND (v.store_id IS NULL OR v.store_id = i.store_id)
           LEFT JOIN variant_stock vs ON vs.variant_id = v.variant_id AND vs.store_id = i.store_id
           LEFT JOIN low_stock_alerts a ON a.variant_id = v.variant_id
                 AND a.store_id = i.store_id AND a.status <> 'resolved'
@@ -344,7 +344,7 @@ def lines(conn: Connection, store_id: int, product_ids: list[int]) -> list[dict]
                a.alert_id, a.status
           FROM inventory i
           JOIN products p ON p.product_id = i.product_id
-          JOIN product_variants v ON v.product_id = i.product_id
+          JOIN product_variants v ON v.product_id = i.product_id AND (v.store_id IS NULL OR v.store_id = i.store_id)
           LEFT JOIN variant_stock vs ON vs.variant_id = v.variant_id AND vs.store_id = i.store_id
           LEFT JOIN low_stock_alerts a ON a.variant_id = v.variant_id
                 AND a.store_id = i.store_id AND a.status <> 'resolved'
@@ -375,7 +375,7 @@ def _alerts_for_variants(conn: Connection, store_id: int, variant_ids: list[int]
         "SELECT v.variant_id, v.product_id, COALESCE(vs.quantity, 0) AS quantity,"
         " COALESCE(vs.low_stock_threshold, i.low_stock_threshold) AS low_stock_threshold, a.alert_id, a.status"
         " FROM inventory i"
-        " JOIN product_variants v ON v.product_id = i.product_id"
+        " JOIN product_variants v ON v.product_id = i.product_id AND (v.store_id IS NULL OR v.store_id = i.store_id)"
         " LEFT JOIN variant_stock vs ON vs.variant_id = v.variant_id AND vs.store_id = i.store_id"
         " LEFT JOIN low_stock_alerts a ON a.variant_id = v.variant_id"
         "   AND a.store_id = i.store_id AND a.status <> 'resolved'"

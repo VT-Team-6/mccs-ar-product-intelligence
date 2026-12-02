@@ -10,7 +10,7 @@
 -- the middle sizes and the first color), so store totals don't change and
 -- the smallest/largest sizes sell out first.
 -- Colors are on one showcase product per type (Air Force 1, JanSport
--- SuperBreak, Sony WH-1000XM4C), each with photos per color (008-product-photos.sql);
+-- SuperBreak, Sony WH-1000XM4), each with photos per color (008-product-photos.sql);
 -- a color without its own photos would just show the main photo. Folgers
 -- Classic Roast, Dove Daily Moisture and SheaMoisture Curl & Shine are the
 -- size showcases, with the sizes really sold (the SheaMoisture 13 fl oz also
@@ -45,7 +45,7 @@ DECLARE
     colors_for     JSONB := '{
         "Nike Air Force 1 Low":             [["White", "#F5F5F5"], ["Black", "#1A1A1A"], ["White/Black", "#F5F5F5", "#1A1A1A"]],
         "JanSport SuperBreak One Backpack": [["Black", "#1A1A1A"], ["Navy", "#1F2A44"], ["Red", "#B3261E"]],
-        "Sony WH-1000XM4C Wireless Headphones": [["Black", "#1A1A1A"], ["Lavender", "#B9A7D0"], ["Platinum Silver", "#C9C9C9"]]
+        "Sony WH-1000XM4 Wireless Headphones": [["Black", "#1A1A1A"], ["Lavender", "#B9A7D0"], ["Platinum Silver", "#C9C9C9"]]
     }';
     -- Showcase products with their real sizes: name -> {{size, price x}, ...}.
     -- Every other coffee/shampoo gets its own size plus a made-up double size.
