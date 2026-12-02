@@ -9,6 +9,8 @@ import pytest
 from fastapi.testclient import TestClient
 from testcontainers.community.postgres import PostgresContainer
 
+import auth
+import routers.products
 from conftest import apply_init_sql
 from main import app
 
@@ -19,6 +21,21 @@ def _connection_url(pg):
         f"postgresql://{quote(pg.username)}:{quote(pg.password)}"
         f"@{pg.get_container_host_ip()}:{pg.get_exposed_port(5432)}/{pg.dbname}"
     )
+
+
+class _FakeCognito:
+    def get_user(self, AccessToken):
+        return {"UserAttributes": [{"Name": "email", "Value": f"{AccessToken}@example.com"}]}
+
+
+def _sign_in_as_system_admin(client, url):
+    """The admin product routes need the create_products permission, so these
+    tests call them as a signed-in system admin (fake Cognito token)."""
+    claims = {"token_use": "access", "client_id": auth.COGNITO_CLIENT_ID, "sub": "products-api-admin"}
+    app.dependency_overrides[auth.verify_access_token] = lambda: {"claims": claims, "token": "products-api-admin"}
+    user = client.get("/me").json()
+    with psycopg.connect(url, autocommit=True) as conn:
+        conn.execute("UPDATE users SET role = 'system_admin' WHERE user_id = %s", (user["user_id"],))
 
 
 @pytest.fixture(scope="module")
@@ -33,10 +50,20 @@ def client():
         # exactly as found, rather than pinning a resolved fallback URL into it.
         previous_url = os.environ.get("DATABASE_URL")
         os.environ["DATABASE_URL"] = url
+        # No real Cognito call when signing in, and no slow recommendation
+        # rebuild after each product change; neither is what these tests check.
+        previous_cognito = auth.cognito_client
+        previous_refresh = routers.products.refresh_recommendation_data
+        auth.cognito_client = _FakeCognito()
+        routers.products.refresh_recommendation_data = lambda: None
         try:
             with TestClient(app) as test_client:
+                _sign_in_as_system_admin(test_client, url)
                 yield test_client
         finally:
+            app.dependency_overrides.pop(auth.verify_access_token, None)
+            auth.cognito_client = previous_cognito
+            routers.products.refresh_recommendation_data = previous_refresh
             if previous_url is None:
                 os.environ.pop("DATABASE_URL", None)
             else:
@@ -50,7 +77,6 @@ def test_create_product(client):
             "name": "Trail Glove",
             "brand": "Acme Sports",
             "product_type": "Glove",
-            "rating": 4.1,
             "description": "Grippy trail glove.",
         },
     )
@@ -58,14 +84,17 @@ def test_create_product(client):
     body = response.json()
     assert body["product_id"] > 0
     assert body["name"] == "Trail Glove"
-    assert body["rating"] == 4.1
+    # Ratings come from reviews, so a new product has none yet.
+    assert body["rating"] is None
     assert body["created_at"]
 
 
-def test_create_product_rejects_out_of_range_rating(client):
+def test_create_product_rejects_too_long_name(client):
+    # Ratings are no longer set by hand (they come from reviews), so this
+    # checks a field limit that still exists: names are at most 200 characters.
     response = client.post(
         "/api/admin/products",
-        json={"name": "Bad", "product_type": "Glove", "rating": 7.5},
+        json={"name": "x" * 201, "product_type": "Glove"},
     )
     assert response.status_code == 422
 
@@ -78,18 +107,18 @@ def test_create_product_requires_name_and_product_type(client):
 def test_update_product_partial_edit(client):
     created = client.post(
         "/api/admin/products",
-        json={"name": "Original", "product_type": "Boot", "rating": 3.0},
+        json={"name": "Original", "product_type": "Boot", "brand": "Old Brand"},
     ).json()
 
     response = client.put(
         f"/api/admin/products/{created['product_id']}",
-        json={"name": "Renamed", "rating": 4.8},
+        json={"name": "Renamed", "brand": "New Brand"},
     )
 
     assert response.status_code == 200
     body = response.json()
     assert body["name"] == "Renamed"
-    assert body["rating"] == 4.8
+    assert body["brand"] == "New Brand"
     # Omitted fields are untouched.
     assert body["product_type"] == "Boot"
     assert body["product_id"] == created["product_id"]
@@ -103,7 +132,7 @@ def test_update_product_bumps_updated_at(client):
 
     updated = client.put(
         f"/api/admin/products/{created['product_id']}",
-        json={"rating": 2.5},
+        json={"brand": "Bumped Brand"},
     ).json()
 
     assert datetime.fromisoformat(updated["updated_at"]) > datetime.fromisoformat(

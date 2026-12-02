@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 from testcontainers.community.postgres import PostgresContainer
 
 from conftest import DB_DIR, apply_init_sql
+from database import get_connection
 from main import app
 
 PRODUCTS_SEED = DB_DIR / "seeds" / "001-products.sql"
@@ -180,14 +181,30 @@ def test_search_results_have_every_field_the_app_uses(client):
         assert product["image_url"].startswith("/static/")
 
 
+def _in_database_order(names: list[str]) -> list[str]:
+    """Sort names the way Postgres does.
+
+    Postgres sorts text by the database's collation. In the postgres Docker
+    image that is en_US.utf8, which ignores case ("adidas" sits next to
+    "Adidas"), while Python's sorted() puts every capital letter first. So the
+    expected order comes from the database itself.
+    """
+    with get_connection() as conn:
+        rows = conn.execute(
+            "SELECT name FROM unnest(%s::text[]) AS name ORDER BY name", (names,)
+        ).fetchall()
+    return [row["name"] for row in rows]
+
+
 def test_search_results_are_sorted_by_name(client):
     # "a" matches many seeded products, so sorting is observable
     response = client.get("/api/search", params={"q": "a"})
     assert response.status_code == 200
     names = [product["name"] for product in response.json()]
-    assert names == _matching_names("a")
+    # Same products as the seed says, in the order the database sorts them.
+    assert sorted(names) == _matching_names("a")
     assert len(names) > 1, "the query must match more than one product"
-    assert names == sorted(names)
+    assert names == _in_database_order(names)
 
 
 def test_search_with_explicit_store_prices_results_at_that_store(client):
