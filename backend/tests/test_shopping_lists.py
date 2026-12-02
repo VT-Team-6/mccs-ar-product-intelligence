@@ -138,7 +138,10 @@ def test_adding_the_same_product_twice_keeps_one_item(db):
     shopping_lists.add_item(db, user_id, list_id, product_id)
     result = shopping_lists.add_item(db, user_id, list_id, product_id)
 
-    assert result["total_items"] == 1
+    # One row with 2 of it; the count goes by quantity
+    assert len(result["items"]) == 1
+    assert result["items"][0]["quantity"] == 2
+    assert result["total_items"] == 2
 
 
 def test_other_users_list_is_not_found(db):
@@ -278,3 +281,100 @@ def test_scan_route_rejects_bad_product_id(client, db, cognito):
     response = client.post("/api/me/shopping-lists/active/scan", json={"product_id": 0})
 
     assert response.status_code == 422
+
+# --- prices ----------------------------------------------------------------
+
+
+def test_list_shows_prices_at_the_shoppers_store_and_a_total(db):
+    user_id = _new_user(db)
+    db.execute("INSERT INTO user_store_selection (user_id, store_id) VALUES (%s, 1)", (user_id,))
+    # A shoe sold at store 1 whose Black pairs cost more, size 10 the most
+    shoe = _new_product(db, "Price Test Sneaker")
+    db.execute("INSERT INTO inventory (product_id, store_id, quantity, price) VALUES (%s, 1, 6, 90)", (shoe,))
+    variants = {}
+    for size, price in (("9", 120), ("10", 140)):
+        variants[size] = db.execute(
+            "INSERT INTO product_variants (product_id, sku, color, size) VALUES (%s, %s, 'Black', %s) RETURNING variant_id",
+            (shoe, f"PT{shoe}-{size}", size),
+        ).fetchone()["variant_id"]
+        db.execute(
+            "INSERT INTO variant_stock (variant_id, store_id, quantity, price) VALUES (%s, 1, 3, %s)"
+            " ON CONFLICT (variant_id, store_id) DO UPDATE SET quantity = 3, price = EXCLUDED.price, status = 'active'",
+            (variants[size], price),
+        )
+    black_10 = variants["10"]
+    listing = shopping_lists.create_list(db, user_id, "Trip")
+    list_id = listing["shopping_list_id"]
+
+    shopping_lists.add_item(db, user_id, list_id, shoe, black_10, None, 2)
+    result = shopping_lists.add_item(db, user_id, list_id, shoe, None, "Black", 1)
+
+    by_pick = {(item["variant_id"], item["variant_color"]): item for item in result["items"]}
+    exact = by_pick[(black_10, "Black")]
+    any_size = by_pick[(None, "Black")]
+    assert float(exact["unit_price"]) == 140 and exact["price_varies"] is False
+    # Black in any size: from the cheapest Black size
+    assert float(any_size["unit_price"]) == 120 and any_size["price_varies"] is True
+    assert result["estimated_total"] == 140 * 2 + 120
+    assert result["total_is_estimate"] is True
+
+
+def test_list_has_no_prices_without_a_store(db):
+    user_id = _new_user(db)
+    listing = shopping_lists.create_list(db, user_id, "No store")
+    result = shopping_lists.add_item(db, user_id, listing["shopping_list_id"], _new_product(db), None, None, 1)
+    assert result["items"][0]["unit_price"] is None
+    assert result["estimated_total"] is None
+
+
+def test_counts_go_by_quantity(db):
+    user_id = _new_user(db)
+    list_id = shopping_lists.create_list(db, user_id, "Counts")["shopping_list_id"]
+    shopping_lists.add_item(db, user_id, list_id, _new_product(db, "Count Five"), None, None, 5)
+    result = shopping_lists.add_item(db, user_id, list_id, _new_product(db, "Count One"), None, None, 1)
+    assert result["total_items"] == 6
+    five = next(item for item in result["items"] if item["quantity"] == 5)
+    done = shopping_lists.set_item_completion(db, user_id, list_id, five["shopping_list_item_id"], True)
+    assert done["completed_items"] == 5
+    summary = next(l for l in shopping_lists.list_lists(db, user_id) if l["shopping_list_id"] == list_id)
+    assert (summary["total_items"], summary["completed_items"]) == (6, 5)
+
+
+# --- renaming and deleting lists ---------------------------------------------
+
+
+def test_rename_a_list(db):
+    user_id = _new_user(db)
+    list_id = shopping_lists.create_list(db, user_id, "Groceries")["shopping_list_id"]
+    renamed = shopping_lists.rename_list(db, user_id, list_id, "  Weekend trip  ")
+    assert renamed["name"] == "Weekend trip"
+    with pytest.raises(shopping_lists.ShoppingListError):
+        shopping_lists.rename_list(db, user_id, list_id, "   ")
+    # Someone else's list isn't found
+    with pytest.raises(shopping_lists.ShoppingListError) as error:
+        shopping_lists.rename_list(db, _new_user(db), list_id, "Mine now")
+    assert error.value.status == 404
+
+
+def test_deleting_the_active_list_makes_another_one_active(db):
+    user_id = _new_user(db)
+    older = shopping_lists.create_list(db, user_id, "Older")["shopping_list_id"]
+    active = shopping_lists.create_list(db, user_id, "Active")["shopping_list_id"]
+    shopping_lists.add_item(db, user_id, active, _new_product(db, "Delete Me Item"), None, None, 2)
+
+    result = shopping_lists.delete_list(db, user_id, active)
+
+    assert result == {"deleted_list_id": active, "active_list_id": older}
+    lists = shopping_lists.list_lists(db, user_id)
+    assert [(l["shopping_list_id"], l["is_active"]) for l in lists] == [(older, True)]
+    # Its items went with it
+    assert db.execute(
+        "SELECT COUNT(*) AS n FROM shopping_list_items WHERE shopping_list_id = %s", (active,)
+    ).fetchone()["n"] == 0
+
+
+def test_deleting_the_last_list_leaves_none_active(db):
+    user_id = _new_user(db)
+    only = shopping_lists.create_list(db, user_id, "Only")["shopping_list_id"]
+    assert shopping_lists.delete_list(db, user_id, only)["active_list_id"] is None
+    assert shopping_lists.list_lists(db, user_id) == []

@@ -14,6 +14,8 @@ import {
   addShoppingListItem,
   getShoppingList,
   listShoppingLists,
+  MAX_LIST_QUANTITY,
+  samePick,
   type ShoppingList,
   type ShoppingListSummary,
 } from '@/api/shopping-lists';
@@ -22,16 +24,22 @@ import { useAuth } from '@/auth/AuthContext';
 import { useSignInPrompt } from '@/auth/use-sign-in-prompt';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
+import { QuantityField } from '@/components/ui/quantity-field';
 import { Brand, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 
 type Props = {
   productId: number;
+  // The size/color picked on the product page; null for any
+  variantId?: number | null;
+  // A color picked without a size (saved as that color, any size)
+  color?: string | null;
+  variantLabel?: string | null;
   // Called after the product is added, so the page can refresh its list status
   onAdded?: () => void;
 };
 
-export function AddToShoppingList({ productId, onAdded }: Props) {
+export function AddToShoppingList({ productId, variantId = null, color = null, variantLabel = null, onAdded }: Props) {
   const { user } = useAuth();
   const promptSignIn = useSignInPrompt();
   const [visible, setVisible] = useState(false);
@@ -43,6 +51,8 @@ export function AddToShoppingList({ productId, onAdded }: Props) {
   const [savingListId, setSavingListId] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  // How many to add
+  const [quantity, setQuantity] = useState(1);
   const theme = useTheme();
   const router = useRouter();
 
@@ -99,6 +109,7 @@ export function AddToShoppingList({ productId, onAdded }: Props) {
     }
     setMessage(null);
     setError(null);
+    setQuantity(1);
     setVisible(true);
   };
 
@@ -109,17 +120,20 @@ export function AddToShoppingList({ productId, onAdded }: Props) {
     setError(null);
 
     try {
-      const updated = await addShoppingListItem(
-        listId,
-        productId,
-      );
+      const before = listItems[listId]?.items.find((item) => samePick(item, productId, variantId, color));
+      const updated = await addShoppingListItem(listId, productId, variantId, color, quantity);
 
       setListItems((previous) => ({
         ...previous,
         [listId]: updated,
       }));
 
-      setMessage(`Added to ${updated.name}.`);
+      // "Added 2 Black / 10 to Weekend." or, when it was already there, "(now 3)"
+      const now = updated.items.find((item) => samePick(item, productId, variantId, color))?.quantity ?? quantity;
+      const what = [quantity > 1 ? String(quantity) : null, variantLabel].filter(Boolean).join(' ');
+      setMessage(
+        `Added ${what ? `${what} ` : ''}to ${updated.name}${before ? ` (now ${now})` : ''}.`,
+      );
       onAdded?.();
     } catch (problem) {
       setError(
@@ -161,8 +175,10 @@ export function AddToShoppingList({ productId, onAdded }: Props) {
             style={[styles.dialog, { borderColor: theme.border }]}
           >
             <View style={styles.header}>
-              <ThemedText type="subtitle">
-                Add to Shopping List
+              {/* The title wraps instead of pushing the X out of the box */}
+              {/* Breaks after "Add to" so "Shopping List" stays together */}
+              <ThemedText type="subtitle" style={styles.title}>
+                {'Add to\nShopping List'}
               </ThemedText>
 
               <Pressable
@@ -170,16 +186,56 @@ export function AddToShoppingList({ productId, onAdded }: Props) {
                 accessibilityRole="button"
                 accessibilityLabel="Close list picker"
                 hitSlop={10}
+                style={({ pressed }) => [
+                  styles.closeButton,
+                  { backgroundColor: theme.backgroundElement },
+                  pressed && styles.disabled,
+                ]}
               >
-                <ThemedText type="linkPrimary">
-                  Close
-                </ThemedText>
+                <ThemedText style={styles.closeIcon}>✕</ThemedText>
               </Pressable>
             </View>
 
             <ThemedText themeColor="textSecondary">
-              Choose which shopping list should receive this product.
+              {variantLabel
+                ? `Choose which shopping list should get ${variantLabel}.`
+                : 'Choose which shopping list should receive this product.'}
             </ThemedText>
+
+            {/* How many to add: − 1 + */}
+            <View style={styles.quantityRow}>
+              <ThemedText type="smallBold">Quantity</ThemedText>
+              <View style={[styles.stepper, { borderColor: theme.border }]}>
+                <Pressable
+                  onPress={() => setQuantity((n) => Math.max(1, n - 1))}
+                  disabled={quantity <= 1}
+                  accessibilityRole="button"
+                  accessibilityLabel="One fewer"
+                  hitSlop={6}
+                  style={[styles.stepButton, quantity <= 1 && styles.disabled]}
+                >
+                  <ThemedText type="subtitle" style={styles.stepText}>−</ThemedText>
+                </Pressable>
+                <QuantityField
+                  value={quantity}
+                  onChange={setQuantity}
+                  max={MAX_LIST_QUANTITY}
+                  live
+                  accessibilityLabel="Quantity"
+                  style={styles.stepCount}
+                />
+                <Pressable
+                  onPress={() => setQuantity((n) => Math.min(MAX_LIST_QUANTITY, n + 1))}
+                  disabled={quantity >= MAX_LIST_QUANTITY}
+                  accessibilityRole="button"
+                  accessibilityLabel="One more"
+                  hitSlop={6}
+                  style={[styles.stepButton, quantity >= MAX_LIST_QUANTITY && styles.disabled]}
+                >
+                  <ThemedText type="subtitle" style={styles.stepText}>+</ThemedText>
+                </Pressable>
+              </View>
+            </View>
 
             {loading && <ActivityIndicator />}
 
@@ -206,7 +262,7 @@ export function AddToShoppingList({ productId, onAdded }: Props) {
                 <Pressable
                   onPress={goToLists}
                   accessibilityRole="button"
-                  style={styles.addButton}>
+                  style={[styles.addButton, styles.wideButton]}>
                   <ThemedText style={styles.addButtonText}>Create a shopping list</ThemedText>
                 </Pressable>
               </View>
@@ -217,10 +273,10 @@ export function AddToShoppingList({ productId, onAdded }: Props) {
               keyboardShouldPersistTaps="handled"
             >
               {lists.map((list) => {
-                const alreadyAdded =
-                  listItems[list.shopping_list_id]?.items.some(
-                    (item) => item.product_id === productId,
-                  ) ?? false;
+                // This product with the same pick already on that list
+                const onList = listItems[list.shopping_list_id]?.items.find((item) =>
+                  samePick(item, productId, variantId, color),
+                );
 
                 const saving =
                   savingListId === list.shopping_list_id;
@@ -235,21 +291,19 @@ export function AddToShoppingList({ productId, onAdded }: Props) {
                         {list.name}
                       </ThemedText>
 
-                      {list.is_active && (
+                      {(list.is_active || onList) && (
                         <ThemedText
                           type="small"
                           themeColor="textSecondary"
                         >
-                          Active list
+                          {[list.is_active ? 'Active list' : null, onList ? `On it: ${onList.quantity ?? 1}` : null]
+                            .filter(Boolean)
+                            .join(' · ')}
                         </ThemedText>
                       )}
                     </View>
 
-                    {alreadyAdded ? (
-                      <ThemedText style={styles.successText}>
-                        ✓ Added
-                      </ThemedText>
-                    ) : (
+                    {(
                       <Pressable
                         disabled={savingListId !== null}
                         onPress={() =>
@@ -259,6 +313,7 @@ export function AddToShoppingList({ productId, onAdded }: Props) {
                         accessibilityLabel={`Add to ${list.name}`}
                         style={[
                           styles.addButton,
+                          styles.listAddButton,
                           savingListId !== null && styles.disabled,
                         ]}
                       >
@@ -281,6 +336,9 @@ export function AddToShoppingList({ productId, onAdded }: Props) {
     </>
   );
 }
+
+// The quantity stepper and the Add buttons share one width so they line up
+const CONTROL_WIDTH = 120;
 
 const styles = StyleSheet.create({
   // Navy outline, the secondary action next to Save to Likes (see UI_STANDARDS.md)
@@ -312,8 +370,54 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: Spacing.two,
   },
+  title: {
+    flex: 1,
+  },
+  // A round ✕ in the corner instead of the word Close
+  closeButton: {
+    // Lines up with the top line of the title
+    alignSelf: 'flex-start',
+    marginTop: Spacing.one,
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  closeIcon: {
+    fontSize: 16,
+    lineHeight: 20,
+    fontWeight: '700',
+  },
   listScroll: {
     flexGrow: 0,
+  },
+  quantityRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  stepper: {
+    width: CONTROL_WIDTH,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    borderWidth: 1,
+    borderRadius: Radius.medium,
+  },
+  stepButton: {
+    width: 40,
+    height: 36,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  stepText: {
+    fontSize: 22,
+    lineHeight: 26,
+  },
+  stepCount: {
+    minWidth: 28,
+    textAlign: 'center',
   },
   listRow: {
     flexDirection: 'row',
@@ -334,6 +438,11 @@ const styles = StyleSheet.create({
     minWidth: 64,
     alignItems: 'center',
   },
+  // Same width and corners as the quantity stepper above it
+  listAddButton: {
+    width: CONTROL_WIDTH,
+    borderRadius: Radius.medium,
+  },
   addButtonText: {
     color: '#ffffff',
     fontWeight: '700',
@@ -345,14 +454,18 @@ const styles = StyleSheet.create({
   disabled: {
     opacity: 0.5,
   },
+  // The message wraps inside the box, with "View list ›" under it
   messageRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: Spacing.two,
+    alignItems: 'flex-start',
+    gap: Spacing.one,
   },
   emptyState: {
     gap: Spacing.three,
-    alignItems: 'flex-start',
+  },
+  // Spans the box, as wide as the text above it
+  wideButton: {
+    alignSelf: 'stretch',
+    paddingVertical: Spacing.three,
+    borderRadius: Radius.medium,
   },
 });

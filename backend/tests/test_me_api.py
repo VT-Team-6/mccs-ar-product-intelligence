@@ -554,7 +554,7 @@ def test_history_records_client_interactions(client, db, cognito):
         assert response.status_code == 201
         assert response.json()["interaction"] == interaction
 
-    # History shows one row per product, store and day: the latest view.
+    # History shows each product (and color/size) once: its latest view.
     # Every event is still stored.
     body = client.get("/api/me/product-history").json()
     assert [item["interaction"] for item in body["items"]] == ["viewed-from-search"]
@@ -589,7 +589,7 @@ def test_history_search_and_paging(client, db, cognito):
         )
 
     filtered = client.get("/api/me/product-history", params={"q": "shoe"}).json()
-    # Scanned 3 times today, shown once
+    # Scanned 3 times, shown once
     assert [item["interaction"] for item in filtered["items"]] == ["scanned"]
 
     first = client.get("/api/me/product-history", params={"limit": 2}).json()

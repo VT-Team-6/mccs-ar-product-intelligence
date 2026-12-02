@@ -14,12 +14,14 @@ import {
 } from "react-native";
 
 import { getComparison, type CompareItem, type ComparisonData } from '@/api/compare';
-import { productImageUrl, storePriceLine, storePriceValue } from '@/api/products';
+import { fitLabel, productImageUrl, storePriceLine, storePriceValue } from '@/api/products';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { ScreenHeader } from '@/components/ui/screen-header';
 import { SectionLabel } from '@/components/ui/section-label';
-import { BottomTabInset, Brand, MaxContentWidth, Radius, Spacing } from '@/constants/theme';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { Brand, MaxContentWidth, Radius, Spacing } from '@/constants/theme';
 import { compareHref, readSelection, selectionProblem } from '@/compare/selection';
 import { useTheme } from '@/hooks/use-theme';
 import { useStore } from '@/store/StoreContext';
@@ -35,8 +37,16 @@ export default function CompareScreen() {
 
 function CompareContent() {
   const router = useRouter();
-  const { ids: idsParam } = useLocalSearchParams<{ ids?: string }>();
-  const selection = useMemo(() => readSelection(idsParam), [idsParam]);
+  const insets = useSafeAreaInsets();
+  const { ids: idsParam, colors: colorsParam, sizes: sizesParam } = useLocalSearchParams<{
+    ids?: string;
+    colors?: string;
+    sizes?: string;
+  }>();
+  const selection = useMemo(
+    () => readSelection(idsParam, colorsParam, sizesParam),
+    [idsParam, colorsParam, sizesParam],
+  );
   const { store } = useStore();
 
   const [data, setData] = useState<ComparisonData | null>(null);
@@ -51,7 +61,7 @@ function CompareContent() {
     let cancelled = false;
     setLoading(true);
     setError(null);
-    getComparison(selection.ids, store?.store_id)
+    getComparison(selection.ids, store?.store_id, selection.colors, selection.sizes)
       .then((found) => {
         if (!cancelled) setData(found);
       })
@@ -84,15 +94,19 @@ function CompareContent() {
     selection.problem ?? (data ? selectionProblem(items.length) : null);
 
   const openProduct = (item: CompareItem) => {
-    const here = compareHref(selection.ids);
+    const here = compareHref(selection.ids, selection.colors, selection.sizes);
+    // Opens on the color/size it was compared in
+    const color = item.color ? `&color=${encodeURIComponent(item.color)}` : '';
+    const size = item.size ? `&size=${encodeURIComponent(item.size)}` : '';
     router.push(
-      `/product/${item.product.product_id}?from=${encodeURIComponent(here)}` as Href,
+      `/product/${item.product.product_id}?from=${encodeURIComponent(here)}${color}${size}` as Href,
     );
   };
 
   return (
     <ThemedView style={styles.container}>
-      <ScrollView contentContainerStyle={styles.scroll}>
+      {/* Ends just above the home indicator: this screen has no tab bar under it */}
+      <ScrollView contentContainerStyle={[styles.scroll, { paddingBottom: insets.bottom + Spacing.three }]}>
         <ScreenHeader
           title="Compare products"
           eyebrow="Side by side"
@@ -178,9 +192,13 @@ function ComparisonTable({ items, onOpen }: { items: CompareItem[]; onOpen: (ite
   const highestRating = bestIndexes(ratings, "highest");
 
   return (
+    // Full screen width, so columns slide off the screen's edges instead of
+    // being cut off inside the margins. No scroll bar: the cut-off column
+    // already shows there's more to the side.
     <ScrollView
       horizontal
-      showsHorizontalScrollIndicator
+      showsHorizontalScrollIndicator={false}
+      style={styles.tableScroll}
       contentContainerStyle={styles.table}
     >
       <View style={styles.tableBody}>
@@ -189,7 +207,7 @@ function ComparisonTable({ items, onOpen }: { items: CompareItem[]; onOpen: (ite
             const imageUrl = productImageUrl(item.product);
             return (
               <Pressable
-                key={item.product.product_id}
+                key={index}
                 onPress={() => onOpen(item)}
                 accessibilityRole="button"
                 style={({ pressed }) => [
@@ -212,6 +230,12 @@ function ComparisonTable({ items, onOpen }: { items: CompareItem[]; onOpen: (ite
                 <ThemedText type="smallBold" numberOfLines={3} style={styles.productName}>
                   {item.product.name}
                 </ThemedText>
+                {/* The color/size compared, so White and Black of one shoe tell apart */}
+                {(item.color || item.size) && (
+                  <ThemedText type="small" themeColor="textSecondary" numberOfLines={1} style={styles.productName}>
+                    {item.color ?? item.size}
+                  </ThemedText>
+                )}
               </Pressable>
             );
           })}
@@ -226,7 +250,7 @@ function ComparisonTable({ items, onOpen }: { items: CompareItem[]; onOpen: (ite
             );
             return (
               <Cell
-                key={item.product.product_id}
+                key={index}
                 value={line.price ?? line.label}
                 strong={line.price !== null}
                 badge={lowestPrice.has(index) ? 'Lowest price' : null}
@@ -238,7 +262,7 @@ function ComparisonTable({ items, onOpen }: { items: CompareItem[]; onOpen: (ite
         <Row label="Rating">
           {items.map((item, index) => (
             <Cell
-              key={item.product.product_id}
+              key={index}
               value={
                 item.product.rating === null
                   ? "No rating"
@@ -250,9 +274,9 @@ function ComparisonTable({ items, onOpen }: { items: CompareItem[]; onOpen: (ite
         </Row>
 
         <Row label="Reviews">
-          {items.map((item) => (
+          {items.map((item, index) => (
             <Cell
-              key={item.product.product_id}
+              key={index}
               value={
                 item.review_count === null
                   ? "Not available"
@@ -263,27 +287,39 @@ function ComparisonTable({ items, onOpen }: { items: CompareItem[]; onOpen: (ite
         </Row>
 
         <Row label="Brand">
-          {items.map((item) => (
+          {items.map((item, index) => (
             <Cell
-              key={item.product.product_id}
+              key={index}
               value={item.product.brand ?? "Unknown"}
             />
           ))}
         </Row>
 
+        {/* Shoes only: who each pair is sized for */}
+        {items.some((item) => item.product.fit) && (
+          <Row label="Fit">
+            {items.map((item, index) => (
+              <Cell
+                key={index}
+                value={fitLabel(item.product.fit) ?? "—"}
+              />
+            ))}
+          </Row>
+        )}
+
         <Row label="Type">
-          {items.map((item) => (
+          {items.map((item, index) => (
             <Cell
-              key={item.product.product_id}
+              key={index}
               value={item.product.product_type}
             />
           ))}
         </Row>
 
         <Row label="About">
-          {items.map((item) => (
+          {items.map((item, index) => (
             <Cell
-              key={item.product.product_id}
+              key={index}
               value={item.product.description ?? "No description"}
               small
               lines={6}
@@ -292,9 +328,9 @@ function ComparisonTable({ items, onOpen }: { items: CompareItem[]; onOpen: (ite
         </Row>
 
         <Row label="Pros">
-          {items.map((item) => (
+          {items.map((item, index) => (
             <Cell
-              key={item.product.product_id}
+              key={index}
               value={
                 item.pros.length > 0
                   ? item.pros.map((pro) => `✓ ${pro}`).join('\n\n')
@@ -306,9 +342,9 @@ function ComparisonTable({ items, onOpen }: { items: CompareItem[]; onOpen: (ite
         </Row>
 
         <Row label="Cons">
-          {items.map((item) => (
+          {items.map((item, index) => (
             <Cell
-              key={item.product.product_id}
+              key={index}
               value={
                 item.cons.length > 0
                   ? item.cons.map((con) => `− ${con}`).join('\n\n')
@@ -321,9 +357,9 @@ function ComparisonTable({ items, onOpen }: { items: CompareItem[]; onOpen: (ite
 
         {/* Missing review information */}
         <Row label="Notes">
-          {items.map((item) => (
+          {items.map((item, index) => (
             <Cell
-              key={item.product.product_id}
+              key={index}
               value={
                 item.notes.length > 0
                   ? item.notes.join('\n\n')
@@ -335,9 +371,9 @@ function ComparisonTable({ items, onOpen }: { items: CompareItem[]; onOpen: (ite
         </Row>
 
         <Row>
-          {items.map((item) => (
+          {items.map((item, index) => (
             <Pressable
-              key={item.product.product_id}
+              key={index}
               onPress={() => onOpen(item)}
               style={({ pressed }) => [styles.cell, pressed && styles.pressed]}
             >
@@ -409,9 +445,7 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
   },
-  scroll: {
-    paddingBottom: BottomTabInset + Spacing.four,
-  },
+  scroll: {},
   content: {
     width: "100%",
     maxWidth: MaxContentWidth,
@@ -423,8 +457,11 @@ const styles = StyleSheet.create({
   message: {
     gap: Spacing.two,
   },
+  tableScroll: {
+    marginHorizontal: -Spacing.four,
+  },
   table: {
-    paddingBottom: Spacing.two,
+    paddingHorizontal: Spacing.four,
   },
   tableBody: {
     gap: Spacing.three,

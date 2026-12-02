@@ -235,13 +235,13 @@ CASES: list[Case] = [
          grades=[(3, all_of(HEADPHONES, EARBUDS, words("wireless"))), (2, all_of(HEADPHONES, EARBUDS)), (1, HEADPHONES)]),
     Case("like a laptop backpack", product="SwissGear 1271 ScanSmart Laptop Backpack",
          grades=[(3, all_of(BACKPACKS, LAPTOP)), (2, all_of(BACKPACKS, words("business", "work", "commut"))), (1, BACKPACKS)]),
-    Case("like a dark roast", product="Starbucks Espresso Roast Ground Coffee, 18 oz",
+    Case("like a dark roast", product="Starbucks Espresso Roast Ground Coffee",
          grades=[(3, all_of(COFFEE, DARK)), (1, COFFEE)]),
-    Case("like a decaf", product="Maxwell House Original Blend Decaf Ground Coffee, 11 oz",
+    Case("like a decaf", product="Maxwell House Original Blend Decaf Ground Coffee",
          grades=[(3, all_of(COFFEE, words("decaf"))), (1, COFFEE)]),
-    Case("like a dandruff shampoo", product="Head & Shoulders Instant Oil Control Shampoo, 12.8 fl oz",
+    Case("like a dandruff shampoo", product="Head & Shoulders Instant Oil Control Shampoo",
          grades=[(3, all_of(SHAMPOO, DANDRUFF)), (1, SHAMPOO)]),
-    Case("like a moisturizing shampoo", product="Dove Daily Moisture Shampoo, 12 fl oz",
+    Case("like a moisturizing shampoo", product="Dove Daily Moisture Shampoo",
          grades=[(3, all_of(SHAMPOO, DRY_HAIR)), (1, SHAMPOO)]),
 
     # --- product plus text -----------------------------------------------------
@@ -249,7 +249,7 @@ CASES: list[Case] = [
          grades=[(3, ptype("Kids Rain Boot")), (2, ptype("Rain Boot")), (1, SHOES)]),
     Case("headphones but earbuds", product="Sony WH-1000XM4 Wireless Headphones", text="earbuds instead",
          grades=[(3, all_of(HEADPHONES, EARBUDS, NOISE_CANCELLING)), (2, all_of(HEADPHONES, EARBUDS)), (1, HEADPHONES)]),
-    Case("coffee but decaf", product="Starbucks Pike Place Ground Coffee, 12 oz", text="decaf",
+    Case("coffee but decaf", product="Starbucks Pike Place Ground Coffee", text="decaf",
          grades=[(3, all_of(COFFEE, words("decaf"))), (1, COFFEE)]),
 
     # --- ranked criteria --------------------------------------------------------

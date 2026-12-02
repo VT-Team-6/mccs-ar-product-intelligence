@@ -18,7 +18,9 @@ _SEEDED_NAME = re.compile(r"^\s*\('((?:[^']|'')*)'", re.MULTILINE)
 # Guards against a truncated seed file silently satisfying the comparison in
 # test_seed_data_loaded: both sides of that comparison derive from this file, so
 # losing rows would otherwise go unnoticed. Update this when seeds change.
-EXPECTED_SEED_COUNT = 52
+EXPECTED_SEED_COUNT = 150
+# Products 1-52 were seeded before the catalog additions.
+ORIGINAL_SEED_COUNT = 52
 
 
 def _seeded_product_names() -> list[str]:
@@ -28,7 +30,10 @@ def _seeded_product_names() -> list[str]:
     duplicating it as a second hard-coded list that silently goes stale.
     """
     text = PRODUCTS_SEED.read_text(encoding="utf-8")
-    return [name.replace("''", "'") for name in _SEEDED_NAME.findall(text)]
+    names = [name.replace("''", "'") for name in _SEEDED_NAME.findall(text)]
+    # seeds/007-product-variants.sql moves a coffee or shampoo size out of the
+    # name and into its sizes ("..., 12 oz" -> "...")
+    return [re.sub(r", [0-9.]+ (fl )?oz$", "", name) for name in names]
 
 
 def _connection_url(pg):
@@ -95,13 +100,27 @@ def test_seed_data_loaded(conn):
     )
 
     rows = conn.execute("SELECT name FROM products ORDER BY product_id").fetchall()
-    assert [r[0] for r in rows] == expected
+    names = [r[0] for r in rows]
+    # The original products keep their IDs, in file order. The catalog
+    # additions go in through INSERT ... SELECT, and Postgres does not promise
+    # the row order of that, so they are compared as a set.
+    assert names[:ORIGINAL_SEED_COUNT] == expected[:ORIGINAL_SEED_COUNT]
+    assert sorted(names) == sorted(expected)
 
 
 def test_rating_range_enforced(conn):
+    # Ratings live on reviews now; products.rating was dropped and a
+    # product's rating is the average from product_review_stats.
+    source_id = conn.execute(
+        "INSERT INTO product_review_sources (product_id, source, source_product_id)"
+        " VALUES (1, 'test', %s) RETURNING review_source_id",
+        (uuid.uuid4().hex,),
+    ).fetchone()[0]
     with pytest.raises(psycopg.errors.CheckViolation):
         conn.execute(
-            "INSERT INTO products (name, product_type, rating) VALUES ('Bad', 'X', 7.5)"
+            "INSERT INTO reviews (product_id, rating, review_source_id, body)"
+            " VALUES (1, 7.5, %s, 'Bad')",
+            (source_id,),
         )
 
 

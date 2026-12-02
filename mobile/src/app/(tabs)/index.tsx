@@ -17,12 +17,13 @@ import { SymbolView } from "expo-symbols";
 import { AskChestyButton } from "@/components/ask-chesty-button";
 import { ThemedText } from "@/components/themed-text";
 import { SEARCH_BAR_HEIGHT, SEARCH_BAR_TOP } from "@/constants/search";
-import { Brand, MaxContentWidth, Radius, Spacing, type ThemeColor } from "@/constants/theme";
+import { Brand, MaxContentWidth, Spacing, type ThemeColor } from "@/constants/theme";
 import { useTheme } from "@/hooks/use-theme";
 import { useStore } from "@/store/StoreContext";
 import SignoutButton from "@/components/authentication/SignoutButton";
 import { ShoppingListShortcut } from "@/components/shopping-list-shortcut";
 import { RecentlyViewed } from "@/components/recently-viewed";
+import { ExploreCategory } from "@/components/explore-category";
 
 // The space between the search bar and the tab bar
 const DOCK_GAP = 10;
@@ -30,6 +31,17 @@ const DOCK_GAP = 10;
 // Home: the header with the store picker, Chesty's tip, the shopping list
 // shortcut, and a search bar pinned above the tab bar. The bar opens search,
 // the QR scanner, or Ask Chesty (advanced search).
+// The shoes Explore shows first (the ones with the best photos)
+const EXPLORE_SHOES = [
+  'Timberland 6" Premium Waterproof Boots',
+  "Nike Air Force 1 Low",
+  "Adidas Ultraboost Light",
+  "Aldo Stessy Ballet Flats",
+  "Allbirds Tree Runners",
+  "Jordan 1 Retro High OG",
+  "Asics Gel-Kayano 30",
+];
+
 export default function HomeScreen() {
   const { user } = useAuth();
   const router = useRouter();
@@ -77,6 +89,8 @@ export default function HomeScreen() {
   // phones, the regular size on short ones
   const { height: screenHeight } = useWindowDimensions();
   const viewedSize = Math.round(Math.min(180, Math.max(96, screenHeight - 664)));
+  // Two Explore rows share that space when signed out, so each is smaller
+  const exploreSize = Math.round(Math.min(110, Math.max(72, (screenHeight - 560) / 2.6)));
 
   // Android Native Tabs already inset this screen above the tab bar.
   const android = Platform.OS === "android";
@@ -128,7 +142,7 @@ export default function HomeScreen() {
       <Pressable
         onPress={() => go("/scan" as Href)}
         accessibilityRole="button"
-        accessibilityLabel="Scan a QR code"
+        accessibilityLabel="Scan a QR code or barcode"
         hitSlop={6}
         style={({ pressed }) => [styles.searchIcon, pressed && { opacity: 0.6 }]}
       >
@@ -188,36 +202,27 @@ export default function HomeScreen() {
           </View>
         </View>
 
-        {/* The three main things to do, one tap each, so Home is never blank */}
-        <View style={styles.quickRow}>
-          <QuickAction label="Scan" hint="QR code" onPress={() => go("/scan" as Href)}>
-            <SymbolView
-              name={{ ios: "qrcode.viewfinder", android: "qr_code_scanner", web: "qr_code_scanner" }}
-              size={26}
-              tintColor={Brand.red}
-            />
-          </QuickAction>
-          <QuickAction label="Ask Chesty" hint="Describe it" onPress={() => go("/advanced-search" as Href)}>
-            <Image
-              source={require("@/assets/images/chesty.png")}
-              style={styles.quickChesty}
-              resizeMode="contain"
-            />
-          </QuickAction>
-          <QuickAction label="My list" hint="Shopping list" onPress={() => go("/products/shopping-list" as Href)}>
-            <SymbolView
-              name={{ ios: "checklist", android: "checklist", web: "checklist" }}
-              size={26}
-              tintColor={Brand.navy}
-            />
-          </QuickAction>
-        </View>
-
         {/* Straight into shopping mode, or make a list first */}
         <ShoppingListShortcut />
 
-        {/* Pick up where they left off (signed in, once something's been viewed) */}
-        <RecentlyViewed from="/" limit={7} size={viewedSize} />
+        {/* Pick up where they left off (signed in). A new account with nothing
+            viewed yet gets shoes to explore in the same spot instead. */}
+        <RecentlyViewed
+          from="/"
+          limit={7}
+          size={viewedSize}
+          whenEmpty={
+            <ExploreCategory category="shoes" title="shoes" from="/" size={viewedSize} picks={EXPLORE_SHOES} />
+          }
+        />
+
+        {/* Signed out there's no history or list, so show some products to explore */}
+        {!user && (
+          <>
+            <ExploreCategory category="shoes" title="shoes" from="/" size={exploreSize} picks={EXPLORE_SHOES} />
+            <ExploreCategory category="headphones" title="headphones" from="/" size={exploreSize} />
+          </>
+        )}
 
       </View>
 
@@ -340,16 +345,6 @@ function createStyles(theme: Record<ThemeColor, string>) {
       padding: Spacing.three,
     },
 
-    quickRow: {
-      flexDirection: "row",
-      gap: Spacing.two,
-    },
-
-    quickChesty: {
-      width: 30,
-      height: 30,
-    },
-
     chestyImage: {
       width: 80,
       height: 88,
@@ -415,56 +410,3 @@ function createStyles(theme: Record<ThemeColor, string>) {
     },
   });
 }
-
-// One of the three shortcut tiles on Home: an icon, a label and a short hint
-function QuickAction({
-  label,
-  hint,
-  onPress,
-  children,
-}: {
-  label: string;
-  hint: string;
-  onPress: () => void;
-  children: React.ReactNode;
-}) {
-  const theme = useTheme();
-  return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      style={({ pressed }) => [
-        quickStyles.tile,
-        { backgroundColor: theme.card, borderColor: theme.border },
-        pressed && quickStyles.pressed,
-      ]}
-    >
-      {children}
-      <ThemedText type="smallBold" style={quickStyles.label}>
-        {label}
-      </ThemedText>
-      <ThemedText type="small" themeColor="textSecondary" style={quickStyles.label}>
-        {hint}
-      </ThemedText>
-    </Pressable>
-  );
-}
-
-const quickStyles = StyleSheet.create({
-  tile: {
-    flex: 1,
-    alignItems: "center",
-    gap: 2,
-    paddingVertical: Spacing.three,
-    paddingHorizontal: Spacing.two,
-    borderRadius: Radius.medium,
-    borderWidth: 1,
-  },
-  label: {
-    textAlign: "center",
-  },
-  pressed: {
-    opacity: 0.7,
-  },
-});

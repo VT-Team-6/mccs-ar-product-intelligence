@@ -42,6 +42,8 @@ import {
 } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { useStore } from '@/store/StoreContext';
+import { VariantLines } from '@/components/variant-lines';
+import { makeMissCounter, SCAN_TYPES } from '@/utils/scanned-product';
 
 // What the last scan did, shown as a banner above the list
 type ScanNotice = {
@@ -83,6 +85,8 @@ function InStoreShoppingContent() {
   // The camera reports the same code many times a second. This stops a
   // second scan from starting while the first one is still being handled.
   const handlingScan = useRef(false);
+  // Quiet about passing misreads (see makeMissCounter)
+  const keepsMissing = useRef(makeMissCounter());
 
   const loadActiveList = useCallback(async () => {
     setLoading(true);
@@ -130,7 +134,7 @@ function InStoreShoppingContent() {
     try {
       const updated = await setShoppingListItemCompleted(
         list.shopping_list_id,
-        item.product_id,
+        item.shopping_list_item_id,
         !item.is_completed,
       );
 
@@ -162,12 +166,13 @@ function InStoreShoppingContent() {
     setScanning(true);
   };
 
-  // A QR code was read: find the product, then check it off the active list.
+  // A QR code or barcode was read: find the product, then check it off the
+  // active list. A passing misread (a barcode caught at an angle) stays quiet
+  // and the camera keeps scanning; only a code read again and again gets a
+  // message (see makeMissCounter).
   const handleScanned = async ({ data }: { data: string }) => {
     if (handlingScan.current) return;
     handlingScan.current = true;
-    setScanning(false);
-    setBusy(true);
 
     try {
       // The same lookup the Home scanner uses
@@ -176,24 +181,33 @@ function InStoreShoppingContent() {
       );
       const product = await response.json();
       if (!response.ok) {
-        setNotice({
-          tone: 'problem',
-          text: product.detail ?? 'That QR code is not an MCCS product.',
-        });
+        if (keepsMissing.current(data)) {
+          setScanning(false);
+          setNotice({
+            tone: 'problem',
+            text: product.detail ?? 'That code is not an MCCS product.',
+          });
+        }
         return;
       }
 
+      setScanning(false);
+      setBusy(true);
       const result = await checkOffScanned(product.product_id);
       if (result.list) setList(result.list);
       setNotice(scanNotice(result.status, product.product_id, product.name));
     } catch {
+      setScanning(false);
       setNotice({
         tone: 'problem',
         text: 'Could not reach the server. Try again, or tap the item to check it off.',
       });
     } finally {
       setBusy(false);
-      handlingScan.current = false;
+      // A short pause after a quiet miss, so the camera isn't flooded with lookups
+      setTimeout(() => {
+        handlingScan.current = false;
+      }, 250);
     }
   };
 
@@ -203,8 +217,12 @@ function InStoreShoppingContent() {
     if (!list || busy) return;
     setBusy(true);
     try {
-      await addShoppingListItem(list.shopping_list_id, productId);
-      const updated = await setShoppingListItemCompleted(list.shopping_list_id, productId, true);
+      const added = await addShoppingListItem(list.shopping_list_id, productId);
+      // The row just added: this product with no color or size picked
+      const row = added.items.find((i) => i.product_id === productId && !i.variant_id && !i.variant_color);
+      const updated = row
+        ? await setShoppingListItemCompleted(list.shopping_list_id, row.shopping_list_item_id, true)
+        : added;
       setList(updated);
       setNotice({ tone: 'success', text: `✓ Added ${productName} and checked it off` });
     } catch (problem) {
@@ -271,15 +289,17 @@ function InStoreShoppingContent() {
               : undefined
           }
         >
-          {item.name}
+          {/* "2 × Nike Air Force 1 Low" when more than one */}
+          {(item.quantity ?? 1) > 1 ? `${item.quantity} × ${item.name}` : item.name}
         </ThemedText>
 
         <ThemedText
           type="small"
           themeColor="textSecondary"
         >
-          {item.brand ?? item.product_type}
+          {[item.brand ?? item.product_type].filter(Boolean).join(' · ')}
         </ThemedText>
+        <VariantLines color={item.variant_color} size={item.variant_size} />
       </View>
     </Pressable>
   );
@@ -369,21 +389,22 @@ function InStoreShoppingContent() {
                   <CameraView
                     style={styles.camera}
                     facing="back"
-                    barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
+                    barcodeScannerSettings={{ barcodeTypes: [...SCAN_TYPES] }}
                     onBarcodeScanned={handleScanned}
                   />
                   <ThemedText type="small" themeColor="textSecondary" style={styles.cameraHint}>
-                    Point the camera at the product's QR tag.
+                    Point the camera at the product's QR tag or barcode.
                   </ThemedText>
                   <AppButton
                     label="Cancel"
-                    variant="secondary"
+                    variant="danger"
                     onPress={() => setScanning(false)}
                   />
                 </View>
               ) : (
                 <AppButton
                   label="Scan Product"
+                  variant="go"
                   onPress={() => void startScanning()}
                   loading={busy}
                 />
@@ -457,7 +478,7 @@ function InStoreShoppingContent() {
           {/* Leave mode without resetting completion statuses. */}
           <AppButton
             label="Exit Shopping Mode"
-            variant="secondary"
+            variant="danger"
             onPress={() => router.replace('/products/shopping-list')}
           />
         </ScrollView>

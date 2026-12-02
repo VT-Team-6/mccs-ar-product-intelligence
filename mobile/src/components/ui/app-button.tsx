@@ -9,8 +9,9 @@ import { useTheme } from '@/hooks/use-theme';
 //
 // primary:   red, for the main action on a screen (Scan, Search, Save, Compare)
 // secondary: navy outline, for the other actions next to it
-// danger:    red outline, for actions that remove something
-type Variant = 'primary' | 'secondary' | 'danger';
+// danger:    red outline, for actions that remove something or leave (Cancel, Exit)
+// go:        blue, for a main action next to a red Cancel/Exit, so red only means stop
+type Variant = 'primary' | 'secondary' | 'danger' | 'go';
 // small: a compact button for toolbars, the height of a filter tab
 type Size = 'regular' | 'small';
 
@@ -34,7 +35,7 @@ export function AppButton({
 }) {
   const theme = useTheme();
   const inactive = disabled || loading;
-  const filled = variant === 'primary';
+  const filled = variant === 'primary' || variant === 'go';
   // The theme's red is brighter in dark mode, so a danger outline stays readable
   const outline = variant === 'danger' ? theme.danger : theme.link;
   const textColor = filled ? '#ffffff' : outline;
@@ -49,7 +50,7 @@ export function AppButton({
         styles.button,
         size === 'small' && styles.small,
         filled
-          ? { backgroundColor: Brand.red }
+          ? { backgroundColor: variant === 'go' ? Brand.blue : Brand.red }
           : { backgroundColor: theme.background, borderColor: outline, borderWidth: 2 },
         inactive && styles.disabled,
         pressed && styles.pressed,

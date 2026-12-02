@@ -15,7 +15,22 @@ export type Recommendation = {
   product: Product;
   score: number;
   reasons: string[];
+  // The color/size that matched what was asked ("blue", "size 10")
+  color?: string | null;
+  size?: string | null;
 };
+
+// The matched color/size of a card, for opening the product on it
+export type MatchedOption = { color?: string | null; size?: string | null };
+
+// "&color=Navy&size=10" for a product link, or "" when nothing matched
+export function optionParams(option?: MatchedOption): string {
+  if (!option) return "";
+  return (
+    (option.color ? `&color=${encodeURIComponent(option.color)}` : "") +
+    (option.size ? `&size=${encodeURIComponent(option.size)}` : "")
+  );
+}
 
 // How typed text was read: the limits and requirements the results follow
 export type UnderstoodRequest = {
@@ -24,6 +39,9 @@ export type UnderstoodRequest = {
   brands: string[];
   product_types: string[];
   requirements: string[];
+  colors?: string[];
+  size?: string | null;
+  fit?: string | null;
 };
 
 export type RecommendationResult = {

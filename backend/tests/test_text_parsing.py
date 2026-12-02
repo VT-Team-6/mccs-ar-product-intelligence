@@ -45,3 +45,36 @@ def test_a_two_letter_brand_needs_its_capitals():
     assert parse_request("headphones to block out noise on a flight", brands).brands == set()
     assert parse_request("On running shoes", brands).brands == {"On"}
     assert parse_request("nike running shoes", brands).brands == {"Nike"}
+
+
+def test_colors_sizes_and_fit_are_read_and_taken_out():
+    from text_parsing import parse_request
+    parsed = parse_request("Size 10 white Nike sneakers for men", ["Nike"], ["White/Black"])
+    assert (parsed.colors, parsed.size, parsed.fit, parsed.brands) == ({"white"}, "10", "mens", {"Nike"})
+    assert parsed.remaining_text == "Nike sneakers for"
+    # A size isn't a price, and a store color name is read whole
+    parsed = parse_request("frost green backpack 40 oz under $50", [], ["Frost Green"])
+    assert (parsed.colors, parsed.size, parsed.max_price) == ({"frost green"}, "40 oz", 50)
+
+
+def test_women_is_not_read_as_men():
+    from text_parsing import parse_request
+    assert parse_request("women's boots", []).fit == "womens"
+
+
+def test_color_families_and_sizes_match():
+    from text_parsing import color_matches, size_matches
+    assert color_matches("Navy", {"blue"})
+    assert color_matches("White/Black", {"black"})
+    assert color_matches("Platinum Silver", {"gray"})
+    assert not color_matches("Red", {"blue"})
+    assert size_matches("28 fl oz", "28 oz")
+    assert not size_matches("10.5", "10")
+
+
+def test_colors_joined_by_and_mean_two_tone():
+    from text_parsing import color_matches, parse_request
+    assert parse_request("white and black sneakers", [], ["White/Black"]).colors == {"black+white"}
+    assert parse_request("black or white shoes", []).colors == {"black", "white"}
+    assert color_matches("White/Black", {"black+white"})
+    assert not color_matches("White", {"black+white"})

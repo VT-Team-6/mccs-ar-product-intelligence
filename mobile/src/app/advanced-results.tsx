@@ -3,7 +3,13 @@ import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 import type { Product } from '@/api/products';
-import { getRecommendations, type Recommendation, type RecommendationResult } from '@/api/recommendations';
+import {
+  getRecommendations,
+  optionParams,
+  type MatchedOption,
+  type Recommendation,
+  type RecommendationResult,
+} from '@/api/recommendations';
 import { useAuth } from '@/auth/AuthContext';
 import { ProductCard } from '@/components/product-card';
 import { MatchCard } from '@/components/match-card';
@@ -78,9 +84,9 @@ export default function AdvancedResultsScreen() {
   const thisPage = `/advanced-results?q=${encodeURIComponent(query)}&rank=${encodeURIComponent(rankParam)}`;
 
   // Opens product details. "from" brings Back to these results.
-  const openProduct = (product: Product) => {
+  const openProduct = (product: Product, option?: MatchedOption) => {
     router.push(
-      `/product/${product.product_id}?from=${encodeURIComponent(thisPage)}&via=recommendation` as Href,
+      `/product/${product.product_id}?from=${encodeURIComponent(thisPage)}&via=recommendation${optionParams(option)}` as Href,
     );
   };
 

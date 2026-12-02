@@ -20,6 +20,9 @@ def test_price_limit_and_requirement():
         "brands": [],
         "product_types": ["Boot"],
         "requirements": ["waterproof"],
+        "colors": [],
+        "size": None,
+        "fit": None,
     }
 
 
@@ -42,6 +45,9 @@ def test_plain_request_has_no_limits():
         "brands": [],
         "product_types": [],
         "requirements": [],
+        "colors": [],
+        "size": None,
+        "fit": None,
     }
 
 
@@ -50,3 +56,7 @@ def test_lists_are_sorted_so_the_order_is_stable():
     assert result["brands"] == ["Merrell", "Nike"]
     assert result["product_types"] == ["Boot", "Rain Boot"]
     assert result["requirements"] == ["insulated", "waterproof"]
+
+def test_colors_size_and_fit():
+    result = understand("women's navy running shoes size 8.5", BRANDS, set(), ["Navy", "White/Black"])
+    assert (result["colors"], result["size"], result["fit"]) == (["navy"], "8.5", "womens")

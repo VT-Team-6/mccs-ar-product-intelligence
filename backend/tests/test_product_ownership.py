@@ -219,12 +219,18 @@ def test_store_admin_cannot_delete_even_their_own_product(client, db):
     assert client.delete(f"/api/admin/products/{product_id}").status_code == 403
 
 
-def test_review_sources_follow_ownership(client, db):
+def test_review_sources_are_app_admin_only(client, db):
+    # Since the clerk role was added, review sources need aggregate_reviews,
+    # which only the system admin has. Even the owning store's admin is refused.
     product_id = _store_product(client, db, 1)
 
     _sign_in_as(client, db, "store_admin", [1], token="creator-1")
-    assert client.get(f"/api/admin/products/{product_id}/review-sources").status_code == 200
+    assert client.get(f"/api/admin/products/{product_id}/review-sources").status_code == 403
 
     _sign_in_as(client, db, "store_admin", [2])
     assert client.get(f"/api/admin/products/{product_id}/review-sources").status_code == 403
     assert client.get("/api/admin/products/1/review-sources").status_code == 403
+
+    _sign_in_as(client, db, "system_admin")
+    assert client.get(f"/api/admin/products/{product_id}/review-sources").status_code == 200
+    assert client.get("/api/admin/products/1/review-sources").status_code == 200

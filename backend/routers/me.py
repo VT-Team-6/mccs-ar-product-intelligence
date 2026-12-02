@@ -107,13 +107,16 @@ def list_product_history(
 def like_product(
     product_id: int,
     store_id: int | None = Query(default=None),
+    color: str | None = Query(default=None, max_length=40),
+    size: str | None = Query(default=None, max_length=20),
     user=Depends(auth.require_authenticated_user),
 ):
-    """Like a product. Repeating this is a no-op and adds no extra history."""
+    """Like a product in the color (shoes) or size (coffee) being viewed. Each
+    color/size is its own like; repeating one adds no extra history."""
     with get_connection() as conn:
         resolved = store_selection.resolve_store_id(conn, user["user_id"], store_id)
         try:
-            return user_products.set_liked(conn, user["user_id"], product_id, True, resolved)
+            return user_products.set_liked(conn, user["user_id"], product_id, True, resolved, color, size)
         except UserProductError as error:
             raise _http_error(error) from error
 
@@ -122,13 +125,16 @@ def like_product(
 def unlike_product(
     product_id: int,
     store_id: int | None = Query(default=None),
+    color: str | None = Query(default=None, max_length=40),
+    size: str | None = Query(default=None, max_length=20),
     user=Depends(auth.require_authenticated_user),
 ):
-    """Remove a like. History keeps the earlier interaction."""
+    """Remove the like of one color/size, or every like of the product when
+    neither is given. History keeps the earlier interaction."""
     with get_connection() as conn:
         resolved = store_selection.resolve_store_id(conn, user["user_id"], store_id)
         try:
-            return user_products.set_liked(conn, user["user_id"], product_id, False, resolved)
+            return user_products.set_liked(conn, user["user_id"], product_id, False, resolved, color, size)
         except UserProductError as error:
             raise _http_error(error) from error
 
@@ -147,7 +153,7 @@ def record_interaction(
         resolved = store_selection.resolve_store_id(conn, user["user_id"], store_id)
         try:
             return user_products.record_interaction(
-                conn, user["user_id"], body.product_id, body.interaction, resolved
+                conn, user["user_id"], body.product_id, body.interaction, resolved, body.color, body.size
             )
         except UserProductError as error:
             raise _http_error(error) from error

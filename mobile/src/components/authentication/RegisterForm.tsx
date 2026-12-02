@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import {
   ActivityIndicator,
   Image,
@@ -9,7 +9,9 @@ import {
 } from "react-native";
 
 import { signUp } from "aws-amplify/auth";
-import { authStyles } from "@/components/authentication/auth-styles";
+import { makeAuthStyles } from "@/components/authentication/auth-styles";
+
+import { useTheme } from "@/hooks/use-theme";
 
 type RegisterProps = {
   onBackToLogin: () => void;
@@ -20,6 +22,9 @@ export default function RegisterForm({
   onBackToLogin,
   onToVerification,
 }: RegisterProps) {
+  const theme = useTheme();
+  // Shared with the other sign-in screens (auth-styles.ts); follows light/dark mode
+  const styles = useMemo(() => makeAuthStyles(theme), [theme]);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -76,7 +81,7 @@ export default function RegisterForm({
       <TextInput
         style={styles.input}
         placeholder="username@example.com"
-        placeholderTextColor="#999999"
+        placeholderTextColor={theme.textSecondary}
         value={email}
         onChangeText={setEmail}
         autoCapitalize="none"
@@ -88,7 +93,7 @@ export default function RegisterForm({
       <TextInput
         style={styles.input}
         placeholder="••••••••"
-        placeholderTextColor="#999999"
+        placeholderTextColor={theme.textSecondary}
         value={password}
         onChangeText={setPassword}
         secureTextEntry
@@ -98,7 +103,7 @@ export default function RegisterForm({
       <TextInput
         style={styles.input}
         placeholder="••••••••"
-        placeholderTextColor="#999999"
+        placeholderTextColor={theme.textSecondary}
         value={confirmPassword}
         onChangeText={setConfirmPassword}
         secureTextEntry
@@ -129,5 +134,3 @@ export default function RegisterForm({
   );
 }
 
-// Shared with the other sign-in screens (auth-styles.ts)
-const styles = authStyles;

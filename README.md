@@ -17,6 +17,28 @@ run `docker compose down -v` then `docker compose up -d` to rebuild the volume.
 1. Ensure the database container is running if you are using the local docker database.
 2. Run `uvicorn main:app --host 0.0.0.0 --reload`
 
+## Running the backend tests
+Tests use [testcontainers](https://testcontainers.com/), so each test file starts its own
+throwaway Postgres in Docker. The dev database is never touched.
+1. Start Docker Desktop (or the Docker Engine).
+2. From the `/backend` directory, run `pytest tests -q`. The full suite takes about 10-15 minutes.
+3. On Windows, turn off the Ryuk cleanup container first, or the run can hang:
+   PowerShell `$env:TESTCONTAINERS_RYUK_DISABLED="true"`, Command Prompt `set TESTCONTAINERS_RYUK_DISABLED=true`.
+4. To run one file: `pytest tests/test_stores.py -q`.
+
+Tests that went out of date as the app changed were updated in the final sprint:
+- Product ratings come from reviews now, so `test_db` checks the 0-5 limit on `reviews.rating`,
+  and `test_products_api` no longer sets a rating by hand.
+- The admin product routes need a signed-in user with `create_products`, so `test_products_api`
+  signs in as a system admin.
+- Review sources are for the system admin only (since the clerk role was added), and
+  `test_product_ownership` checks that.
+- Coffee and shampoo sizes moved out of the product name into variants, so the recommendation
+  cases use the new names.
+- The catalog additions go in without a fixed row order, so `test_db` compares them as a set.
+- `test_stores` deletes users instead of `TRUNCATE ... CASCADE`, which also emptied the seeded
+  inventory through `inventory.buyer_user_id`.
+
 ## Running the frontend: 
 ### Expo Go (Likely will not work with new authentication system)
 1. `cd mobile`

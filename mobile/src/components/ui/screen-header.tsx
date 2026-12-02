@@ -18,6 +18,8 @@ export function ScreenHeader({
   fallback,
   backLabel,
   compact = false,
+  right,
+  onBack,
   children,
 }: {
   title: string;
@@ -32,6 +34,10 @@ export function ScreenHeader({
   // A smaller, one-line title for screens where the title is just context
   // (e.g. the store name on an inventory product), so the band stays short
   compact?: boolean;
+  // A small action at the right of the title, e.g. Ask Chesty's "New chat"
+  right?: ReactNode;
+  // Back does this instead of leaving the screen, e.g. closing a full-screen editor
+  onBack?: () => void;
   // Anything that belongs in the band under the title, such as the Likes / History switch
   children?: ReactNode;
 }) {
@@ -47,7 +53,7 @@ export function ScreenHeader({
         ]}>
         <View style={styles.inner}>
           <View style={styles.titleRow}>
-            {back && <BackButton from={from} fallback={fallback} label={backLabel} iconOnly />}
+            {back && <BackButton from={from} fallback={fallback} label={backLabel} iconOnly onPress={onBack} />}
             <View style={styles.titleBlock}>
               {eyebrow && <Text style={styles.eyebrow}>{eyebrow.toUpperCase()}</Text>}
               <Text style={[styles.title, compact && styles.compactTitle]} numberOfLines={compact ? 1 : 2}>
@@ -55,6 +61,7 @@ export function ScreenHeader({
               </Text>
               {subtitle && <Text style={styles.subtitle}>{subtitle}</Text>}
             </View>
+            {right}
           </View>
           {children}
         </View>

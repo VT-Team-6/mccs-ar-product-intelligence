@@ -1,6 +1,6 @@
 import { SymbolView } from "expo-symbols";
 import { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, TextInput, View } from "react-native";
+import { ActivityIndicator, BackHandler, Modal, Pressable, ScrollView, StyleSheet, TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import type { StaffRole } from "@/api/general";
@@ -11,7 +11,7 @@ import {
 import { ThemedText } from "@/components/themed-text";
 import { ThemedView } from "@/components/themed-view";
 import { ScreenHeader } from "@/components/ui/screen-header";
-import { Brand, MaxContentWidth, Spacing } from "@/constants/theme";
+import { Brand, MaxContentWidth, Radius, Spacing } from "@/constants/theme";
 import { useTheme } from "@/hooks/use-theme";
 import { confirmAction } from "@/utils/confirm";
 
@@ -27,7 +27,8 @@ type Editor = { person: StaffPerson; store: StaffStore; currentRole: StaffRole |
 
 function Action({ label, onPress, disabled = false, selected = false, variant = "secondary" }: {
   label: string; onPress: () => void; disabled?: boolean; selected?: boolean;
-  variant?: "primary" | "secondary" | "ghost" | "danger";
+  // go: blue, for saving (red reads as a warning)
+  variant?: "primary" | "go" | "secondary" | "ghost" | "danger";
 }) {
   const theme = useTheme();
   return (
@@ -36,12 +37,13 @@ function Action({ label, onPress, disabled = false, selected = false, variant = 
       style={({ pressed }) => [styles.action, {
         // Brand buttons: red for the main action, white with a border for the rest
         backgroundColor: variant === "primary" ? Brand.red
+          : variant === "go" ? Brand.blue
           : variant === "ghost" ? "transparent" : theme.card,
-        borderWidth: variant === "primary" || variant === "ghost" ? 0 : 1,
+        borderWidth: variant === "primary" || variant === "go" || variant === "ghost" ? 0 : 1,
         borderColor: variant === "danger" ? theme.danger : theme.border,
       }, (disabled || pressed) && styles.dim]}>
       <ThemedText type="smallBold" style={{
-        color: variant === "primary" ? "#ffffff" : variant === "danger" ? theme.danger : theme.text,
+        color: variant === "primary" || variant === "go" ? "#ffffff" : variant === "danger" ? theme.danger : theme.text,
       }}>{label}</ThemedText>
     </Pressable>
   );
@@ -159,6 +161,17 @@ export default function StaffManagement() {
     setRevision((value) => value + 1);
   };
   const closeEditor = () => { if (!mutationPending.current) setEditor(null); };
+  // Android's back button closes the editor instead of leaving Manage Staff
+  const editorOpen = editor !== null;
+  useEffect(() => {
+    if (!editorOpen) return;
+    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+      closeEditor();
+      return true;
+    });
+    return () => sub.remove();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editorOpen]);
   const refresh = () => {
     setOptionsVersion((value) => value + 1);
     setRevision((value) => value + 1);
@@ -167,7 +180,7 @@ export default function StaffManagement() {
   return (
     <ThemedView style={styles.root}>
       <View style={styles.fullWidth}>
-        <ScreenHeader title="Manage staff" eyebrow="Management" fallback="/manage" backLabel="Management" />
+        <ScreenHeader title="Manage Staff" eyebrow="Management" fallback="/manage" backLabel="Management" />
       </View>
       <View style={styles.safe}>
         <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
@@ -306,13 +319,22 @@ export default function StaffManagement() {
           </ThemedView>
         </View>
       </Modal>
-      <Modal visible={editor !== null} animationType="slide" onRequestClose={closeEditor}>
-        <ThemedView style={styles.root}>
-          <SafeAreaView style={styles.safe}>
+      {/* The editor covers this screen as a page of its own. Not a Modal: a Modal
+          opens in a separate window that stopped following light/dark mode
+          while it was open. */}
+      {editor !== null && (
+        <ThemedView style={[StyleSheet.absoluteFill, styles.root]}>
+          {/* The same navy header and Back as every other screen; Back closes the editor */}
+          <View style={styles.fullWidth}>
+            <ScreenHeader
+              title={editor?.currentRole ? "Edit Staff Access" : "Add Staff"}
+              eyebrow="Manage Staff"
+              onBack={() => { if (!saving) closeEditor(); }}
+            />
+          </View>
+          <SafeAreaView edges={["bottom", "left", "right"]} style={styles.safe}>
             <ScrollView contentContainerStyle={styles.content}>
-              <Action label="‹ Cancel" variant="ghost" onPress={closeEditor} disabled={saving} />
-              <ThemedText type="subtitle">{editor?.currentRole ? "Edit staff access" : "Add staff"}</ThemedText>
-              <ThemedText>{editor?.person.email}</ThemedText>
+              <ThemedText type="smallBold">{editor?.person.email}</ThemedText>
               <ThemedText themeColor="textSecondary">{editor?.store.name}</ThemedText>
               {editor?.currentRole && <ThemedText type="small">Current role: {roleLabel(editor.currentRole)}</ThemedText>}
               <ThemedText type="small">Roles apply to all assigned stores. Adding or removing this store preserves other store assignments.</ThemedText>
@@ -320,7 +342,12 @@ export default function StaffManagement() {
               {editor?.store.allowed_roles.map((choice) => (
                 <Pressable key={choice} accessibilityRole="radio" accessibilityState={{ checked: role === choice, disabled: saving }}
                   disabled={saving} onPress={() => setRole(choice)}
-                  style={[styles.card, { backgroundColor: role === choice ? theme.backgroundSelected : theme.backgroundElement }]}>
+                  style={[styles.card, styles.roleCard, {
+                    backgroundColor: theme.card,
+                    // The picked role gets a thick navy (light blue in dark mode) border
+                    borderColor: role === choice ? theme.link : theme.border,
+                    borderWidth: role === choice ? 2 : 1,
+                  }]}>
                   <ThemedText type="smallBold">{role === choice ? "●" : "○"} {roleLabel(choice)}</ThemedText>
                   <ThemedText type="small" themeColor="textSecondary">
                     {roleDescription[choice]}
@@ -330,14 +357,14 @@ export default function StaffManagement() {
               <ThemedText type="small" themeColor="textSecondary">Only this store assignment changes. Changing the role affects every store assigned to this person.</ThemedText>
               {saveError && <ThemedText accessibilityRole="alert">{saveError}</ThemedText>}
               {saving && <ActivityIndicator />}
-              <Action label={saving ? "Please wait…" : "Save access"} variant="primary" onPress={() => save()}
+              <Action label={saving ? "Please wait…" : "Save Access"} variant="go" onPress={() => save()}
                 disabled={saving || role === editor?.currentRole} />
               {editor?.currentRole && <Action label="Remove staff access at this store" variant="danger"
                 onPress={() => save(true)} disabled={saving} />}
             </ScrollView>
           </SafeAreaView>
         </ThemedView>
-      </Modal>
+      )}
     </ThemedView>
   );
 }
@@ -352,6 +379,7 @@ const styles = StyleSheet.create({
   section: { gap: Spacing.two },
   toolbar: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: Spacing.three },
   card: { padding: Spacing.three, borderRadius: 12, gap: Spacing.two },
+  roleCard: { borderRadius: Radius.medium },
   action: { minHeight: 46, alignItems: "center", justifyContent: "center", borderRadius: 10, paddingVertical: Spacing.two, paddingHorizontal: Spacing.three },
   dim: { opacity: 0.45 },
   input: { borderRadius: 10, padding: Spacing.three, fontSize: 16 },

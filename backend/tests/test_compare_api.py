@@ -78,6 +78,12 @@ def test_same_category_compares(client, db):
     assert len(response.json()["items"]) == 2
 
 
+def test_up_to_five_products(client, db):
+    ids = _ids(db, "shoes", 6)
+    assert client.post(COMPARE, json={"product_ids": ids[:5]}).status_code == 200
+    assert client.post(COMPARE, json={"product_ids": ids}).status_code == 422
+
+
 def test_different_categories_are_refused(client, db):
     ids = _ids(db, "shoes", 1) + _ids(db, "coffee", 1)
     response = client.post(COMPARE, json={"product_ids": ids})

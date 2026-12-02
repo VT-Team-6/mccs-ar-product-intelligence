@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Image,
@@ -10,7 +10,10 @@ import {
 
 import { useAuth } from "@/auth/AuthContext";
 import { signInWithRedirect } from "aws-amplify/auth";
-import { authStyles } from "@/components/authentication/auth-styles";
+import { makeAuthStyles } from "@/components/authentication/auth-styles";
+
+import { GoogleLogo } from "@/components/ui/google-logo";
+import { useTheme } from "@/hooks/use-theme";
 
 type LoginProps = {
   onToRegistration: () => void;
@@ -24,13 +27,18 @@ export default function LoginForm({
   onToPasswordReset,
 }: LoginProps) {
   const { signIn, continueAsGuest } = useAuth();
+  const theme = useTheme();
+  // Shared with the other sign-in screens (auth-styles.ts); follows light/dark mode
+  const styles = useMemo(() => makeAuthStyles(theme), [theme]);
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const passwordRef = useRef<TextInput>(null);
 
   async function handleLogin() {
+    if (loading) return;
     try {
       setError("");
       setLoading(true);
@@ -57,6 +65,7 @@ export default function LoginForm({
 
   return (
     <View style={styles.card}>
+      {/* Placeholder for the app logo (being designed; added later) */}
       <View style={styles.logoPlaceholder}>
         <Image
           source={require("@/assets/images/chesty.png")}
@@ -71,9 +80,10 @@ export default function LoginForm({
       </Text>
 
       <Pressable style={styles.secondaryButton} onPress={handleGoogleLogin}>
-        <Text style={styles.secondaryButtonText} onPress={handleGoogleLogin}>
-          ▢ Continue with Google
-        </Text>
+        <View style={styles.googleRow}>
+          <GoogleLogo size={18} />
+          <Text style={styles.secondaryButtonText}>Continue with Google</Text>
+        </View>
       </Pressable>
 
       <View style={styles.dividerContainer}>
@@ -86,22 +96,30 @@ export default function LoginForm({
       <TextInput
         style={styles.input}
         placeholder="username@example.com"
-        placeholderTextColor="#999999"
+        placeholderTextColor={theme.textSecondary}
         value={email}
         onChangeText={setEmail}
         autoCapitalize="none"
         autoCorrect={false}
         keyboardType="email-address"
+        // The keyboard's Next key moves on to the password
+        returnKeyType="next"
+        submitBehavior="submit"
+        onSubmitEditing={() => passwordRef.current?.focus()}
       />
 
       <Text style={styles.label}>Password</Text>
       <TextInput
         style={styles.input}
         placeholder="••••••••"
-        placeholderTextColor="#999999"
+        placeholderTextColor={theme.textSecondary}
         value={password}
         onChangeText={setPassword}
         secureTextEntry
+        ref={passwordRef}
+        // The keyboard's Go key signs in, same as the Sign in button
+        returnKeyType="go"
+        onSubmitEditing={handleLogin}
       />
 
       <Pressable style={styles.forgotPassword} onPress={onToPasswordReset}>
@@ -141,14 +159,8 @@ export default function LoginForm({
             Continue without signing in
           </Text>
         </Pressable>
-
-        <Text style={styles.guestDescription}>
-          Scanning works signed out. History and likes do not.
-        </Text>
       </View>
     </View>
   );
 }
 
-// Shared with the other sign-in screens (auth-styles.ts)
-const styles = authStyles;

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import {
   ActivityIndicator,
   Pressable,
@@ -6,7 +6,9 @@ import {
   View,
 } from "react-native";
 import { resendSignUpCode } from "aws-amplify/auth";
-import { authStyles } from "@/components/authentication/auth-styles";
+import { makeAuthStyles } from "@/components/authentication/auth-styles";
+
+import { useTheme } from "@/hooks/use-theme";
 
 type VerifyProps = {
   email: string;
@@ -17,6 +19,9 @@ export default function EmailVerification({
   email,
   onBackToLogin,
 }: VerifyProps) {
+  const theme = useTheme();
+  // Shared with the other sign-in screens (auth-styles.ts); follows light/dark mode
+  const styles = useMemo(() => makeAuthStyles(theme), [theme]);
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -79,5 +84,3 @@ export default function EmailVerification({
   );
 }
 
-// Shared with the other sign-in screens (auth-styles.ts)
-const styles = authStyles;

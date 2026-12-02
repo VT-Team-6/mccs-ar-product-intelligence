@@ -1,5 +1,5 @@
 import type { Product } from '@/api/products';
-import type { Recommendation } from '@/api/recommendations';
+import type { MatchedOption, Recommendation } from '@/api/recommendations';
 import { ProductCard } from '@/components/product-card';
 import { Brand } from '@/constants/theme';
 
@@ -18,13 +18,14 @@ export function MatchCard({
   item: Recommendation;
   // Shown as a red "#1" tag
   rank?: number;
-  onOpen: (product: Product) => void;
+  // option: the color/size that matched, so the product opens on it
+  onOpen: (product: Product, option?: MatchedOption) => void;
   highlight?: boolean;
 }) {
   return (
     <ProductCard
       product={item.product}
-      onPress={() => onOpen(item.product)}
+      onPress={() => onOpen(item.product, { color: item.color, size: item.size })}
       badge={rank !== undefined ? `#${rank}` : null}
       meta={item.reasons.length > 0 ? item.reasons.join(' · ') : null}
       style={highlight ? FOR_YOU_EDGE : undefined}

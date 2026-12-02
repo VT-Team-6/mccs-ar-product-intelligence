@@ -53,7 +53,10 @@ def db(db_url):
     with psycopg.connect(
         db_url, autocommit=True, row_factory=psycopg.rows.dict_row
     ) as conn:
-        conn.execute("TRUNCATE users RESTART IDENTITY CASCADE")
+        # DELETE, not TRUNCATE ... CASCADE: inventory.buyer_user_id points at
+        # users, so a cascading truncate would also empty the seeded inventory
+        # that the scan tests price against. DELETE just sets it to NULL.
+        conn.execute("DELETE FROM users")
         yield conn
 
 
@@ -204,4 +207,45 @@ def test_scan_matches_product_details_response(client, db):
     detail = client.get("/api/products/1")
 
     assert scanned.status_code == detail.status_code == 200
-    assert scanned.json() == detail.json()
+    # A scan also says which color/size a barcode was (none for a QR code)
+    body = scanned.json()
+    assert body.pop("scanned_color") is None and body.pop("scanned_size") is None
+    assert body == detail.json()
+
+
+# --- /api/scan: store barcodes (UPC/EAN) -------------------------------------
+
+
+def test_barcode_is_read_the_same_however_the_phone_reads_it():
+    import barcodes
+
+    # Android reads UPC-A (12 digits), iPhone reads it as EAN-13 with a leading 0
+    assert barcodes.normalize_barcode("764302290209") == "0764302290209"
+    assert barcodes.normalize_barcode("0764302290209") == "0764302290209"
+    assert barcodes.normalize_barcode("00764302290209") == "0764302290209"
+    assert barcodes.normalize_barcode("7 64302 29020 9") == "0764302290209"
+    assert barcodes.normalize_barcode("96385074") == "96385074"
+    # Not store barcodes: our QR links and short numbers
+    assert barcodes.normalize_barcode("http://localhost:8000/p/1") is None
+    assert barcodes.normalize_barcode("12345") is None
+
+
+@pytest.mark.parametrize("code", ["764302290209", "0764302290209"])
+def test_scanning_the_shampoo_barcode_opens_its_13_fl_oz_bottle(client, code):
+    response = client.get(f"/api/scan?code={code}")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["name"] == "SheaMoisture Coconut & Hibiscus Curl & Shine Shampoo"
+    assert body["scanned_size"] == "13 fl oz"
+    assert body["scanned_color"] is None
+
+
+def test_unknown_barcode_says_it_isnt_in_the_catalog(client):
+    response = client.get("/api/scan?code=012345678905")
+    assert response.status_code == 404
+    assert response.json()["detail"] == "This product isn't in our catalog yet."
+
+
+def test_qr_scan_has_no_scanned_option(client):
+    body = client.get("/api/scan?code=http://localhost:8000/p/1").json()
+    assert body["scanned_color"] is None and body["scanned_size"] is None

@@ -1,5 +1,5 @@
 import { confirmResetPassword, resetPassword } from "aws-amplify/auth";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import {
   ActivityIndicator,
   Pressable,
@@ -7,13 +7,18 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { authStyles } from "@/components/authentication/auth-styles";
+import { makeAuthStyles } from "@/components/authentication/auth-styles";
+
+import { useTheme } from "@/hooks/use-theme";
 
 type PasswordResetProps = {
   onBack: () => void;
 };
 
 export default function PasswordReset({ onBack }: PasswordResetProps) {
+  const theme = useTheme();
+  // Shared with the other sign-in screens (auth-styles.ts); follows light/dark mode
+  const styles = useMemo(() => makeAuthStyles(theme), [theme]);
   const [step, setStep] = useState<"email" | "confirm">("email");
 
   const [email, setEmail] = useState("");
@@ -159,7 +164,7 @@ export default function PasswordReset({ onBack }: PasswordResetProps) {
         value={email}
         onChangeText={setEmail}
         placeholder="username@example.com"
-        placeholderTextColor="#999999"
+        placeholderTextColor={theme.textSecondary}
         autoCapitalize="none"
         autoCorrect={false}
         keyboardType="email-address"
@@ -186,5 +191,3 @@ export default function PasswordReset({ onBack }: PasswordResetProps) {
   );
 }
 
-// Shared with the other sign-in screens (auth-styles.ts)
-const styles = authStyles;
