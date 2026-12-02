@@ -61,3 +61,27 @@ In priority order. Items 1 to 5 are planned for task 6.
 7. **Guest screens:** click through Likes and Shopping List as a guest to confirm the
    Sign in prompt. (Checks 14)
 8. **Scan fallback:** a "type the code" link when the camera is blocked. (Fixes 15)
+
+## Status (Dec 2, 2026, after #339 and the barcode PR)
+
+Cards and colors follow light and dark mode, so "white card" above means the
+theme's card color (white in light mode, dark grey in dark mode).
+
+| # | Status |
+|---|---|
+| 1 | Done (#339). Shared card style, Chesty, red Sign in button. Also follows dark mode, keeps the field being typed in above the keyboard, and fits on screen without scrolling. |
+| 2, 13 | Done. New accounts see Explore shoes until they view something, and guests see Explore rows. The Scan / Ask Chesty / My list tiles were tried and taken out, since Scan and Ask are already in the search bar and My list repeats the Shopping List card. |
+| 3 | Done (#339). |
+| 4 | Done. Guests see Explore rows in that space. |
+| 5 | Done (#339). |
+| 6 | Already fixed before #339: Ask Chesty has the navy band, title and Back. |
+| 7, 8, 11 | Done (#339). |
+| 9 | Done (#339). The unread dot is brand red. |
+| 10 | Done (#339). The cursor is navy. |
+| 12 | Open. Low stock, Reorders, Admin products and Inventory still have some grey boxes. |
+| 14 | Open. Still needs a guest click-through of Likes and Shopping List. |
+| 15 | Open. No "type the code" option yet when the camera is blocked. |
+
+Also fixed while reviewing: Edit Staff Access has the navy header and Back, a
+blue Save Access button, and follows light/dark mode. Save Changes on the
+inventory product screen is blue.
