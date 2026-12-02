@@ -321,7 +321,7 @@ export default function ProductOptionsScreen() {
   return (
     <ThemedView style={styles.container}>
       <ScreenHeader
-        title="Colors & sizes"
+        title="Colors & Sizes"
         eyebrow="Manage Products"
         subtitle={product?.name}
         fallback="/admin/products"

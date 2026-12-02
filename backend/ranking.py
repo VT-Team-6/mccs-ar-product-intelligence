@@ -307,12 +307,23 @@ class RecommendationEngine:
                 if self.categories[i] in allowed or self.categories[i] is None
             }
         excluded = set(exclude_ids or [])
+        # Kids' and adult shoes aren't alternatives to each other: a men's or
+        # women's shoe gets no kids' picks, and a kids' shoe only kids' picks.
+        # Men's and women's still mix, since unisex shoes are listed as men's.
+        # Asking for a fit in the text ("for kids") decides instead.
+        age_group = None
+        if product_id is not None and not (parsed and parsed.fit):
+            source_fit = self.products[self.index[product_id]].get("fit")
+            if source_fit:
+                age_group = source_fit == "kids"
         candidates = np.array([
             i for i, pid in enumerate(self.ids)
             if pid != product_id and pid not in excluded
             and (not allowed or self.categories[i] in allowed
                  or (uncategorized_ok and self.categories[i] is None))
             and (store_stock is None or pid in store_stock)
+            and (age_group is None or not self.products[i].get("fit")
+                 or (self.products[i]["fit"] == "kids") == age_group)
             and self._within_limits(i, parsed, prices)
             and (not named_types or self.types[i] in named_types)
             and self._option_match(i, parsed, options) is not None
@@ -331,6 +342,11 @@ class RecommendationEngine:
             # We know what kind of product is wanted (the search named it, or it's
             # the kind on screen), so everything of that kind counts. Long searches
             # and loosely related products score low on raw similarity alone.
+            strong = np.ones(len(candidates), dtype=bool)
+        if parsed and parsed.brands and not named_types and not _words_besides(
+                parsed.remaining_text, parsed.brands):
+            # Just a brand ("SheaMoisture"): the candidates are already only that
+            # brand, so everything it makes counts
             strong = np.ones(len(candidates), dtype=bool)
         similarity = np.minimum(similarity + REQUIREMENT_SIMILARITY_BONUS * met, 1.0)
         ids = np.array(self.ids)[candidates]
@@ -751,3 +767,10 @@ def get_engine() -> RecommendationEngine:
     if _engine is None:
         raise RuntimeError("There are no products to recommend")
     return _engine
+
+def _words_besides(text: str | None, brands) -> bool:
+    """Whether the text says anything besides the brand names in it."""
+    rest = text or ""
+    for brand in brands:
+        rest = re.sub(re.escape(brand), " ", rest, flags=re.I)
+    return bool(re.search(r"[A-Za-z0-9]", rest))

@@ -217,3 +217,35 @@ export async function setImageOption(
   if (!response.ok) throw await problem(response, "Could not update the photo");
   return response.json();
 }
+
+// One color (shoes) or size (coffee, shampoo) and its store barcode, or the
+// product itself ("This product") when it has neither
+export type ProductBarcode = {
+  color: string | null;
+  size: string | null;
+  label: string;
+  // Every barcode it has (new packaging can bring a second one), 13 digits as
+  // stored: a 12-digit UPC gets a leading 0
+  barcodes: string[];
+};
+
+export async function getProductBarcodes(productId: number): Promise<ProductBarcode[]> {
+  const response = await authenticatedFetch(`/api/admin/products/${productId}/barcodes`);
+  if (!response.ok) throw await problem(response, "Could not load the barcodes");
+  return response.json();
+}
+
+// Replaces one color/size's barcodes with the ones typed, separated by commas;
+// empty removes them
+export async function saveProductBarcode(
+  productId: number,
+  option: { color: string | null; size: string | null },
+  barcode: string,
+): Promise<ProductBarcode[]> {
+  const response = await authenticatedFetch(`/api/admin/products/${productId}/barcodes`, {
+    method: "PUT",
+    body: JSON.stringify({ color: option.color, size: option.size, barcode }),
+  });
+  if (!response.ok) throw await problem(response, "Could not save the barcode");
+  return response.json();
+}

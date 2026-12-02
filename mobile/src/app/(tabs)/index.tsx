@@ -142,7 +142,7 @@ export default function HomeScreen() {
       <Pressable
         onPress={() => go("/scan" as Href)}
         accessibilityRole="button"
-        accessibilityLabel="Scan a QR code"
+        accessibilityLabel="Scan a QR code or barcode"
         hitSlop={6}
         style={({ pressed }) => [styles.searchIcon, pressed && { opacity: 0.6 }]}
       >
@@ -205,8 +205,16 @@ export default function HomeScreen() {
         {/* Straight into shopping mode, or make a list first */}
         <ShoppingListShortcut />
 
-        {/* Pick up where they left off (signed in, once something's been viewed) */}
-        <RecentlyViewed from="/" limit={7} size={viewedSize} />
+        {/* Pick up where they left off (signed in). A new account with nothing
+            viewed yet gets shoes to explore in the same spot instead. */}
+        <RecentlyViewed
+          from="/"
+          limit={7}
+          size={viewedSize}
+          whenEmpty={
+            <ExploreCategory category="shoes" title="shoes" from="/" size={viewedSize} picks={EXPLORE_SHOES} />
+          }
+        />
 
         {/* Signed out there's no history or list, so show some products to explore */}
         {!user && (

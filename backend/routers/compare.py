@@ -27,8 +27,8 @@ class ComparisonRequest(BaseModel):
     @field_validator("product_ids")
     @classmethod
     def validate_ids(cls, ids: list[int]) -> list[int]:
-        if not 2 <= len(ids) <= 4:
-            raise ValueError("Select between 2 and 4 products.")
+        if not 2 <= len(ids) <= 5:
+            raise ValueError("Select between 2 and 5 products.")
         if any(isinstance(pid, bool) or pid <= 0 for pid in ids):
             raise ValueError("Product IDs must be positive.")
         return ids

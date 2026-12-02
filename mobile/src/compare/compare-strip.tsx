@@ -54,7 +54,7 @@ export function useComparePicker(pickOf: (key: number) => ComparePick | undefine
     setMessage(null);
   };
 
-  // Starts picking; once 2–4 of one kind are picked, opens the comparison. The
+  // Starts picking; once 2–5 of one kind are picked, opens the comparison. The
   // picks stay, so coming back lets them swap one out and compare again.
   const press = () => {
     if (!selecting) {
@@ -93,12 +93,12 @@ export function CompareStrip({ picker }: { picker: ComparePicker }) {
             </ThemedText>
             {!selecting ? (
               <ThemedText type="small" style={styles.onNavyMuted}>
-                See 2–4 products side by side
+                See 2–5 products side by side
               </ThemedText>
             ) : (
               <View style={styles.pickingLine}>
                 <ThemedText type="small" style={styles.onNavyMuted}>
-                  {selectedIds.length >= 2 ? `${selectedIds.length} selected` : 'Tap 2–4 products'}
+                  {selectedIds.length >= 2 ? `${selectedIds.length} selected` : 'Tap 2–5 products'}
                 </ThemedText>
                 <ThemedText type="small" style={styles.onNavyMuted}>
                   ·

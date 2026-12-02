@@ -1038,6 +1038,63 @@ def test_history_remembers_the_coffee_size_viewed(client, db):
     assert item["size"] == "25.9 oz"
 
 
+# --- barcodes (QR & Barcode screen) -------------------------------------------
+
+
+def test_barcodes_are_listed_and_saved_per_color(client, db):
+    _sign_in(client, db)
+    shoe = db.execute("SELECT product_id FROM products WHERE name = 'Nike Air Force 1 Low'").fetchone()["product_id"]
+
+    rows = client.get(f"/api/admin/products/{shoe}/barcodes").json()
+    assert [r["label"] for r in rows] == ["White", "Black", "White/Black"]
+    assert all(r["barcodes"] == [] for r in rows)
+
+    # Saved as typed on the box, stored the way scanning reads it
+    saved = client.put(f"/api/admin/products/{shoe}/barcodes", json={"color": "Black", "barcode": "1 93145 37865 0"})
+    assert saved.status_code == 200
+    assert {r["label"]: r["barcodes"] for r in saved.json()}["Black"] == ["0193145378650"]
+    scanned = client.get("/api/scan?code=193145378650").json()
+    assert (scanned["product_id"], scanned["scanned_color"]) == (shoe, "Black")
+
+    # Already used by the shampoo
+    taken = client.put(f"/api/admin/products/{shoe}/barcodes", json={"color": "White", "barcode": "764302290209"})
+    assert taken.status_code == 409
+    assert taken.json()["detail"] == (
+        "764302290209 is already used by SheaMoisture Coconut & Hibiscus Curl & Shine Shampoo (13 fl oz)."
+    )
+
+    # More than one barcode, separated by commas (old and new packaging)
+    both = client.put(
+        f"/api/admin/products/{shoe}/barcodes",
+        json={"color": "Black", "barcode": "193145378650, 193145378667,"},
+    ).json()
+    assert {r["label"]: r["barcodes"] for r in both}["Black"] == ["0193145378650", "0193145378667"]
+    assert client.get("/api/scan?code=193145378667").json()["scanned_color"] == "Black"
+    # One bad number saves nothing
+    bad = client.put(f"/api/admin/products/{shoe}/barcodes", json={"color": "Black", "barcode": "193145378650, 12ab"})
+    assert bad.status_code == 400 and '"12ab"' in bad.json()["detail"]
+    assert client.put(f"/api/admin/products/{shoe}/barcodes", json={"color": "White", "barcode": "abc"}).status_code == 400
+    assert client.put(f"/api/admin/products/{shoe}/barcodes", json={"color": "Purple", "barcode": "193145378667"}).status_code == 400
+
+    # Clearing it removes it
+    cleared = client.put(f"/api/admin/products/{shoe}/barcodes", json={"color": "Black", "barcode": ""}).json()
+    assert {r["label"]: r["barcodes"] for r in cleared}["Black"] == []
+    assert client.get("/api/scan?code=193145378650").status_code == 404
+
+
+def test_shampoo_barcodes_are_per_size_and_shoppers_cant_change_them(client, db):
+    _sign_in(client, db)
+    shampoo = db.execute(
+        "SELECT product_id FROM products WHERE name = 'SheaMoisture Coconut & Hibiscus Curl & Shine Shampoo'"
+    ).fetchone()["product_id"]
+    rows = client.get(f"/api/admin/products/{shampoo}/barcodes").json()
+    assert [(r["label"], r["barcodes"]) for r in rows] == [("13 fl oz", ["0764302290209"]), ("24 fl oz", [])]
+
+    _sign_in(client, db, role="user", token="barcode-shopper", store_ids=())
+    denied = client.put(f"/api/admin/products/{shampoo}/barcodes", json={"size": "24 fl oz", "barcode": "764302290216"})
+    assert denied.status_code == 403
+
+
 # --- store-only colors and sizes ----------------------------------------------
 
 

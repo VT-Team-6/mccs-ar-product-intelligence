@@ -118,6 +118,21 @@ class ChestyAnswer(BaseModel):
     context: ChestyContext
 
 
+def _store_name(store_id: int | None, user_id: int | None) -> str | None:
+    """The shopper's store: the one asked about, else their saved one."""
+    with get_connection() as conn:
+        resolved = store_selection.resolve_store_id(conn, user_id, store_id)
+        if resolved is None:
+            return None
+        row = conn.execute("SELECT name FROM stores WHERE store_id = %s", (resolved,)).fetchone()
+    return row["name"] if row else None
+
+
+def _brand_names(search: dict) -> str:
+    """"SheaMoisture", or "Nike and Adidas"."""
+    return " and ".join(search.get("brands") or []) or "that"
+
+
 def _store_colors() -> list[str]:
     with get_connection() as conn:
         return [
@@ -149,6 +164,8 @@ def message(
         intent, search = "rerun", context["search"]
     else:
         intent, search = chesty.understand_message(body.message, context, _store_colors())
+    # "Does this store sell SheaMoisture?" is answered yes or no, then with its products
+    asks_carry = bool(search.pop("_asks_carry", False))
 
     if intent.startswith("action:"):
         return _do_action(intent.removeprefix("action:"), search, context, user_id, store_id)
@@ -221,6 +238,8 @@ def message(
             "cheaper": f"Those are the cheapest {chesty._describe(search)} I could find.",
             "pricier": f"Those are the priciest {chesty._describe(search)} I could find.",
         }.get(intent, f"I couldn't find any {chesty._describe(tried)}. Try fewer details?")
+        if asks_carry:
+            reply = f"Sorry, {_store_name(store_id, user_id) or 'this store'} doesn't carry {_brand_names(tried)} right now."
         loosen = [
             label for label, on in (
                 ("Any color", tried.get("colors")),
@@ -258,6 +277,9 @@ def message(
     }.get(intent) or f"Here are {picks} for {chesty._describe(tried)}."
     if intent == "refine":
         reply = f"Here are {picks} for {chesty._describe(tried)}."
+    if asks_carry:
+        reply = (f"Yes, {_store_name(store_id, user_id) or 'this store'} carries {_brand_names(tried)}. "
+                 f"Here are {picks}.")
 
     return {
         "intent": intent,
@@ -615,7 +637,7 @@ def _do_action(kind: str, asked: dict, context: dict, user_id: int | None, store
 
 
 def _compare(product_ids: list[int], context: dict, store_id: int | None, user_id: int | None) -> dict:
-    """Compares 2 to 4 products in the chat: the best pick for the shopper, and each one's top pro and con."""
+    """Compares 2 to 5 products in the chat: the best pick for the shopper, and each one's top pro and con."""
     if len(product_ids) < 2:
         return {
             "intent": "compare",
@@ -623,7 +645,7 @@ def _compare(product_ids: list[int], context: dict, store_id: int | None, user_i
             "context": context,
         }
     engine = get_engine()
-    product_ids = [pid for pid in product_ids if pid in engine.index][:4]
+    product_ids = [pid for pid in product_ids if pid in engine.index][:5]
     with get_connection() as conn:
         resolved = store_selection.resolve_store_id(conn, user_id, store_id)
         rows = {

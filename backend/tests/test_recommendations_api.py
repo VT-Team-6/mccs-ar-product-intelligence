@@ -184,6 +184,22 @@ def test_product_on_screen_gives_3_matches_with_product_details(client, db):
         assert 1 <= len(card["reasons"]) <= 2
 
 
+def test_adult_and_kids_shoes_arent_mixed(client, db):
+    _sign_in_as(client, "rec-fit")
+    kids = {r["product_id"] for r in db.execute("SELECT product_id FROM products WHERE fit = 'kids'").fetchall()}
+    assert kids
+    hunter = _product_id(db, "Hunter Original Tall")
+
+    for_rain = _recommend(client, product_id=hunter, text="for rain").json()
+    shown = _ids(for_rain["best_matches"]) + ([for_rain["for_you"]["product"]["product_id"]] if for_rain["for_you"] else [])
+    assert not kids & set(shown)
+
+    # A kids' boot only gets kids' picks
+    kid = next(iter(kids))
+    picks = _ids(_recommend(client, product_id=kid, ranking=PRICE_FIRST).json()["best_matches"])
+    assert set(picks) <= kids
+
+
 def test_text_only(client, db):
     _sign_in_as(client, "rec-text")
 

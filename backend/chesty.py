@@ -22,6 +22,7 @@ Intents so far:
 """
 
 import re
+from difflib import SequenceMatcher
 
 from categories import categories_named_in
 from ranking import get_engine, types_named_in
@@ -64,7 +65,14 @@ _NOT_SHOPPING = re.compile(
 # Stricter than the engine's own match bar, so small talk isn't read as a search.
 CHAT_MATCH = 0.66
 _SHOPPING_VERBS = re.compile(
-    r"\b(do you (have|sell|carry)|looking for|i need|i want|buy|find me|shopping for|in stock)\b", re.I
+    r"\b(do you (have|sell|carry)|looking for|i need|i want|buy|find me|shopping for|in stock"
+    r"|sells?|carry|carries|stocks?)\b", re.I
+)
+# "Does this store sell SheaMoisture?", "do you carry Nike", "is there any Bose here"
+_CARRY_QUESTION = re.compile(
+    r"\b(do(es)?|can i (get|buy|find))\b.*\b(sell|sells|carry|carries|have|has|stock|stocks|get|buy|find)\b"
+    r"|\bis there any\b|\bany\b.*\bhere\b",
+    re.I,
 )
 # Words that say nothing about the product, left out of a refine ("only the black ones")
 _FILLER = {
@@ -72,7 +80,38 @@ _FILLER = {
     "a", "an", "and", "or", "i", "want", "need", "looking", "for", "that", "those", "these", "are",
     "is", "it", "them", "they", "how", "about", "what", "maybe", "instead", "now", "can", "you",
     "do", "have", "got", "pair", "of", "to", "like", "but", "make", "from", "by",
+    # "Does this store sell SheaMoisture products?"
+    "does", "this", "store", "stores", "here", "there", "sell", "sells", "carry", "carries",
+    "stock", "stocks", "products", "product", "items", "stuff", "things", "brand", "mccs",
 }
+
+
+def _squash(text: str) -> str:
+    """Lowercase letters and digits only: "Shea Moisture" -> "sheamoisture"."""
+    return re.sub(r"[^a-z0-9]", "", text.lower())
+
+
+def brands_misspelled(text: str, brands: list[str]) -> tuple[set[str], list[str]]:
+    """Brands named with a typo or a space in them ("SheaMositure", "Shea
+    Moisture", "Timberlands"), and the words that named them. Only brands of 6
+    letters or more, so short words aren't read as a short brand."""
+    words = re.findall(r"[A-Za-z0-9&'.-]+", text)
+    found: set[str] = set()
+    used: list[str] = []
+    for brand in brands:
+        target = _squash(brand)
+        if len(target) < 6:
+            continue
+        for size in (1, 2, 3):
+            for start in range(len(words) - size + 1):
+                chunk = words[start:start + size]
+                squashed = _squash("".join(chunk))
+                if abs(len(squashed) - len(target)) > 2:
+                    continue
+                if SequenceMatcher(None, squashed, target).ratio() >= 0.85:
+                    found.add(brand)
+                    used.extend(chunk)
+    return found, used
 
 _SMALL_TALK_REPLIES = {
     "greeting": "Hi, I'm Chesty. Tell me what you're shopping for, and I'll find the best matches at your store.",
@@ -280,7 +319,7 @@ def products_to_compare(message: str, context: dict) -> list[int]:
     spots = [int(n) - 1 for n in re.findall(r"(?<![\w$.])#?([1-9])(?![\w.%])", lower)]
     numbered = list(dict.fromkeys(last[i] for i in spots if i < len(last)))
     if len(numbered) >= 2:
-        return numbered[:4]
+        return numbered[:5]
     # Each part of the message may name one product
     parts = re.split(r"\band\b|\bvs\.?\b|\bversus\b|,|\bwith\b|\bto\b|\bor\b", lower)
     no_focus = {**context, "focus_id": None}
@@ -294,7 +333,7 @@ def products_to_compare(message: str, context: dict) -> list[int]:
     if len(picked) == 1 and context.get("focus_id") and context["focus_id"] not in picked and _THIS.search(lower):
         picked.insert(0, context["focus_id"])
     if len(picked) >= 2:
-        return picked[:4]
+        return picked[:5]
     if re.search(r"\b(both|them|these|those|all)\b", lower) or re.fullmatch(r"\s*compare\s*", lower):
         best = [pid for pid in last][:3]
         return best if len(best) >= 2 else []
@@ -328,6 +367,11 @@ def understand_message(message: str, context: dict, color_names: list[str]) -> t
             return intent, empty_search() if intent == "reset" else search
 
     parsed = parse_request(text, engine.brands, color_names)
+    # A brand with a typo or a space ("SheaMositure", "Shea Moisture")
+    misspelled_words: list[str] = []
+    if not parsed.brands:
+        found, misspelled_words = brands_misspelled(text, list(engine.brands))
+        parsed.brands = found
     names_kind = bool(categories_named_in(text) or types_named_in(text, set(engine.types)))
 
     # Something to do: add to the shopping list, save to Likes, compare
@@ -372,7 +416,9 @@ def understand_message(message: str, context: dict, color_names: list[str]) -> t
         return ("not_carried" if _SHOPPING_VERBS.search(text) else "off_topic"), search
 
     # Colors, sizes, fit and prices are already out of remaining_text; brands are kept apart too
-    described = _meaningful(_strip_words(parsed.remaining_text, list(parsed.brands)))
+    described = _meaningful(_strip_words(parsed.remaining_text, list(parsed.brands) + misspelled_words))
+    # "Does this store sell SheaMoisture?": a yes/no about a brand, answered with its products
+    asks_carry = bool(parsed.brands) and bool(_CARRY_QUESTION.search(text))
 
     if has_search and not names_kind:
         # A change to the last search: what's given replaces it, anything new is added
@@ -393,6 +439,7 @@ def understand_message(message: str, context: dict, color_names: list[str]) -> t
         return "refine", search
 
     return "find", {
+        **({"_asks_carry": True} if asks_carry else {}),
         "text": described,
         "colors": sorted(parsed.colors),
         "size": parsed.size,
