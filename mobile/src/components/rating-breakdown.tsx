@@ -87,6 +87,9 @@ const styles = StyleSheet.create({
   },
   averageRating: {
     fontSize: 35,
+    // Without its own line height it kept the regular text's (24), which
+    // cut off the top and bottom of the big number
+    lineHeight: 42,
     fontWeight: '700',
   },
   compactAverage: {

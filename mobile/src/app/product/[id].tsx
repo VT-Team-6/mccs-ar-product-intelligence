@@ -326,6 +326,12 @@ export default function ShopperProductScreen() {
   // Typing in "What are you looking for?" scrolls that question to the top of
   // the screen, so the box stays above the keyboard.
   const recommendY = useRef(0);
+  const scrollToRecommendations = () => {
+    setTimeout(
+      () => scrollRef.current?.scrollTo({ y: panelY.current + recommendY.current - Spacing.three, animated: true }),
+      150,
+    );
+  };
   const textY = useRef<number | null>(null);
   const scrollToText = () => {
     if (textY.current == null) return;
@@ -524,7 +530,9 @@ export default function ShopperProductScreen() {
                         productId={product.product_id}
                         category={product.category}
                         onOpenProduct={openProduct}
-                        onStepChange={scrollToPanel}
+                        // Results (and Change answers) open on Best Matches, not
+                        // back up at the AI analysis they already read
+                        onStepChange={scrollToRecommendations}
                         current={{ color, size }}
                         onTextFocus={showTextAboveKeyboard}
                       />
