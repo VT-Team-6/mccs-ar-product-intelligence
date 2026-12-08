@@ -12,6 +12,7 @@ run `docker compose down -v` then `docker compose up -d` to rebuild the volume.
 2. For the backend .env, set `USE_LOCAL_DEV_DB=1` if you are using the local docker database, otherwise set your `DATABASE_URL` to point at another database (e.g. RDS, which also needs ?sslmode=require).
 3. From the `/backend` directory, run `pip install -r requirements.txt`.
 4. From the `/mobile` directory, run `npm install`.
+5. In order to aggregate reviews as an admin, you will need to install the Amazon dataset. Drop the dataset file from [google drive](https://drive.google.com/file/d/1GLFKfpumRO8BMz3Zg-nDDtRfyYBgDfIM/view?usp=sharing) into `/backend/data/reviews`.
 
 ## Running the backend:
 1. Ensure the database container is running if you are using the local docker database.
