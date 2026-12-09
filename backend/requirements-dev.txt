@@ -1,0 +1,5 @@
+# Test-only dependencies. Install with: pip install -r requirements-dev.txt
+-r requirements.txt
+
+pytest==9.1.1
+testcontainers==4.15.0
