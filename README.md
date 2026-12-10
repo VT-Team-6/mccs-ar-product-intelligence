@@ -426,3 +426,147 @@ mobile/
 | `pytest: command not found` | Install the test dependencies: `pip install -r requirements-dev.txt`. |
 | Testcontainers cannot reach the Docker daemon | Docker Desktop must be running and accessible from the same shell; on Windows make sure it uses Linux containers. |
 | Sign-in does not return to the app | The Cognito app client must allow the `mobile://` redirect. Expo Go cannot open it, so use `npm run android` / `npm run ios`. |
+
+## Run all the tests
+
+All test code is in the repository:
+
+- `backend/tests/`: 39 files, 835 tests (pytest)
+- `backend/scripts/test_build_amazon_sqlite.py`: 20 tests (unittest)
+- `mobile/tests/`: 2 tests (Node test runner)
+
+### Backend (835 tests)
+
+From `backend/`:
+
+```bash
+pip install -r requirements-dev.txt
+pytest tests -q
+```
+
+- Docker must be running. On Windows PowerShell, run `$env:TESTCONTAINERS_RYUK_DISABLED="true"` first, or the test run can hang.
+- **Expected:** `835 passed`. The test run takes about 6–15 minutes because each test file starts its own temporary database. Your real data is not touched.
+
+### Dataset script (20 tests; no Docker needed)
+
+From `backend/`:
+
+```bash
+python -m unittest discover -s scripts -p "test_build_amazon_sqlite.py"
+```
+
+**Expected:** `Ran 20 tests ... OK`.
+
+### Mobile (2 tests)
+
+From `mobile/`:
+
+```bash
+npm test
+```
+
+**Expected:** `pass 2` and `fail 0`.
+
+## Every test file: how to run it and what to expect
+
+Run any single file from `backend/` with `pytest tests/<file> -q`. For example:
+
+```bash
+pytest tests/test_stores.py -q
+```
+
+**Expected:** `<count> passed` for each test file.
+
+### Products and search
+
+| Test file | Count | What it checks |
+|---|---:|---|
+| `test_products_api.py` | 9 | Admins can create, edit, and delete products. Bad input is rejected. |
+| `test_shopper_products.py` | 9 | The product page returns all fields, with the price for the selected store. A missing product gives 404. |
+| `test_search.py` | 14 | Search finds matching products, sorted by name. Deleted products are hidden. |
+| `test_search_understanding.py` | 7 | Search reads price limits, brands, and everyday words from text. |
+| `test_text_parsing.py` | 11 | Prices and brand names are pulled out of typed text correctly. |
+| `test_variants.py` | 60 | Sizes and colors work, each with its own stock. Editing options keeps existing stock. |
+| `test_product_categories.py` | 9 | Every product has a category. Unknown categories are rejected. |
+| `test_product_images.py` | 8 | Product image links load. |
+| `test_product_image_gallery.py` | 34 | Extra product photos are listed in order, with no duplicates. |
+
+### Stores, scanning, and inventory
+
+| Test file | Count | What it checks |
+|---|---:|---|
+| `test_stores.py` | 14 | Store list works. Scanning a QR code shows the product and that store's price. Bad codes are rejected. |
+| `test_stores_api.py` | 28 | Finding nearby stores by location, including bad input and failed lookups. |
+| `test_inventory_api.py` | 86 | Staff can view and change stock only at their own stores. Out-of-stock items still show as 0. |
+| `test_stock_csv.py` | 18 | Exporting and importing stock as a CSV file. Bad rows are reported and nothing is saved by mistake. |
+| `test_low_stock_settings.py` | 17 | Low-stock levels can be set per store. Shoppers never see them. |
+| `test_reorders.py` | 46 | Low stock notifies the store's managers once, and buyers can handle reorder requests. |
+
+### Users, sign-in, and roles
+
+| Test file | Count | What it checks |
+|---|---:|---|
+| `test_auth_user_sync.py` | 14 | First sign-in creates the user, with no duplicates. Bad sign-in data is rejected. |
+| `test_clock_skew.py` | 5 | Expired or wrong login tokens are rejected. Small clock differences are allowed. |
+| `test_staff_api.py` | 20 | Store admins add and remove staff only at their own stores. |
+| `test_product_ownership.py` | 16 | Store admins only manage products owned by their store. |
+| `test_review_permissions.py` | 18 | Only the app admin can manage review sources. |
+
+### Shopper features
+
+| Test file | Count | What it checks |
+|---|---:|---|
+| `test_me_api.py` | 45 | Likes and history save correctly, and each user sees only their own. |
+| `test_preferences.py` | 19 | Shopper preferences save, update, and stay within allowed values. |
+| `test_recent_searches.py` | 7 | Recent searches keep the newest 10, without repeats. |
+| `test_shopping_lists.py` | 18 | Shopping lists work, and scanning an item checks it off the active list. |
+| `test_compare_api.py` | 4 | Compare works for up to five products from the same category. Mixed categories are refused. |
+
+### Recommendations and AI
+
+| Test file | Count | What it checks |
+|---|---:|---|
+| `test_recommendation.py` | 13 | Similar products are found from the product text. |
+| `test_recommendations_api.py` | 25 | Recommendations work for guests and signed-in users. Adult and kids' items are not mixed. |
+| `test_recommendation_cases.py` | 75 | A fixed set of real shopping cases still gives sensible picks. |
+| `test_ranking.py` | 31 | Picks are ranked by similarity and the shopper's preferences. |
+| `test_category_ranking.py` | 14 | Picks stay in the same category as the scanned product. |
+| `test_embeddings.py` | 9 | The AI text model gives similar scores to similar meanings. |
+| `test_for_you_model.py` | 10 | The "Recommended for You" model learns from what shoppers open. |
+| `test_product_features.py` | 10 | Product scores (price, comfort, durability) are calculated correctly. |
+| `test_chesty.py` | 36 | Ask Chesty answers shopping questions and politely redirects off-topic ones. |
+
+### Reviews
+
+| Test file | Count | What it checks |
+|---|---:|---|
+| `test_review_aspects.py` | 18 | Finds comfort, durability, and quality comments in reviews. |
+| `test_review_reliability.py` | 17 | Scores how reliable each review is. |
+| `test_review_reliability_integration.py` | 1 | The AI summary is given the most reliable reviews. |
+| `test_amazon_sqlite_provider.py` | 11 | Reviews import correctly from the dataset. |
+
+### Database
+
+| Test file | Count | What it checks |
+|---|---:|---|
+| `test_db.py` | 29 | Tables, sample data, and limits (like ratings between 0 and 5) are correct. |
+
+## Test results
+
+All 835 backend tests, 20 dataset script tests, and 2 mobile tests pass on our machines.
+
+If a test fails on your machine, check the setup:
+
+- **Amazon review archive not found:** The dataset file is missing or in the wrong folder (see [Section 1](#1-what-you-need)).
+- **Tests hang on Windows:** Set the Ryuk variable from [Section 3](#3-run-all-the-tests).
+- **Database or container errors:** Docker is not running. Start Docker Desktop and run the tests again.
+
+### Edge cases we handle
+
+- Invalid or expired logins.
+- Missing products and stores (404).
+- Users trying to access other stores' data.
+- Bad CSV rows.
+- Out-of-range values like ratings and preferences.
+- Empty searches.
+- Off-topic questions to Chesty.
